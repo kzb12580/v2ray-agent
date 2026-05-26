@@ -4,6 +4,12 @@
 # Check system
 export LANG=en_US.UTF-8
 
+# DNS resolver
+DNS_RESOLVER="${RESOLVER:-1.1.1.1}"
+
+# Service install root path
+V2RAY_AGENT_BASE="/etc/v2ray-agent"
+
 echoContent() {
     case $1 in
     # red
@@ -86,7 +92,7 @@ checkSystem() {
 
 # Check CPU provider
 checkCPUVendor() {
-    if [[ -n $(which uname) ]]; then
+    if [[ -n $(command -v uname 2>/dev/null) ]]; then
         if [[ "$(uname)" == "Linux" ]]; then
             case "$(uname -m)" in
             'amd64' | 'x86_64')
@@ -315,24 +321,24 @@ readInstallType() {
     hysteriaConfigPath=
 
     #1.Detect the installation directory
-    if [[ -d "/etc/v2ray-agent" ]]; then
+    if [[ -d "${V2RAY_AGENT_BASE}" ]]; then
         # Detect installation method v2ray-core
-        if [[ -d "/etc/v2ray-agent/v2ray" && -f "/etc/v2ray-agent/v2ray/v2ray" && -f "/etc/v2ray-agent/v2ray/v2ctl" ]]; then
-            if [[ -d "/etc/v2ray-agent/v2ray/conf" && -f "/etc/v2ray-agent/v2ray/conf/02_VLESS_TCP_inbounds.json" ]]; then
-                configPath=/etc/v2ray-agent/v2ray/conf/
-                if grep </etc/v2ray-agent/v2ray/conf/02_VLESS_TCP_inbounds.json -q '"security": "tls"'; then
+        if [[ -d "${V2RAY_AGENT_BASE}/v2ray" && -f "${V2RAY_AGENT_BASE}/v2ray/v2ray" && -f "${V2RAY_AGENT_BASE}/v2ray/v2ctl" ]]; then
+            if [[ -d "${V2RAY_AGENT_BASE}/v2ray/conf" && -f "${V2RAY_AGENT_BASE}/v2ray/conf/02_VLESS_TCP_inbounds.json" ]]; then
+                configPath=${V2RAY_AGENT_BASE}/v2ray/conf/
+                if grep <${V2RAY_AGENT_BASE}/v2ray/conf/02_VLESS_TCP_inbounds.json -q '"security": "tls"'; then
                     coreInstallType=2
-                    ctlPath=/etc/v2ray-agent/v2ray/v2ctl
+                    ctlPath=${V2RAY_AGENT_BASE}/v2ray/v2ctl
                 fi
             fi
         fi
 
-        if [[ -d "/etc/v2ray-agent/xray" && -f "/etc/v2ray-agent/xray/xray" ]]; then
+        if [[ -d "${V2RAY_AGENT_BASE}/xray" && -f "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
             # Detect xray-core here
-            if [[ -d "/etc/v2ray-agent/xray/conf" ]] && [[ -f "/etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json" || -f "/etc/v2ray-agent/xray/conf/02_trojan_TCP_inbounds.json" || -f "/etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json" ]]; then
+            if [[ -d "${V2RAY_AGENT_BASE}/xray/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/02_trojan_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json" ]]; then
                 #xray-core
-                configPath=/etc/v2ray-agent/xray/conf/
-                ctlPath=/etc/v2ray-agent/xray/xray
+                configPath=${V2RAY_AGENT_BASE}/xray/conf/
+                ctlPath=${V2RAY_AGENT_BASE}/xray/xray
                 coreInstallType=1
                 if [[ -f "${configPath}07_VLESS_vision_reality_inbounds.json" ]]; then
                     realityStatus=1
@@ -340,16 +346,16 @@ readInstallType() {
             fi
         fi
 
-        if [[ -d "/etc/v2ray-agent/hysteria" && -f "/etc/v2ray-agent/hysteria/hysteria" ]]; then
+        if [[ -d "${V2RAY_AGENT_BASE}/hysteria" && -f "${V2RAY_AGENT_BASE}/hysteria/hysteria" ]]; then
             # Detect hysteria here
-            if [[ -d "/etc/v2ray-agent/hysteria/conf" ]] && [[ -f "/etc/v2ray-agent/hysteria/conf/config.json" ]] && [[ -f "/etc/v2ray-agent/hysteria/conf/client_network.json" ]]; then
-                hysteriaConfigPath=/etc/v2ray-agent/hysteria/conf/
+            if [[ -d "${V2RAY_AGENT_BASE}/hysteria/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/hysteria/conf/config.json" ]] && [[ -f "${V2RAY_AGENT_BASE}/hysteria/conf/client_network.json" ]]; then
+                hysteriaConfigPath=${V2RAY_AGENT_BASE}/hysteria/conf/
             fi
         fi
 
-        if [[ -d "/etc/v2ray-agent/tuic" && -f "/etc/v2ray-agent/tuic/tuic" ]]; then
-            if [[ -d "/etc/v2ray-agent/tuic/conf" ]] && [[ -f "/etc/v2ray-agent/tuic/conf/config.json" ]]; then
-                tuicConfigPath=/etc/v2ray-agent/tuic/conf/
+        if [[ -d "${V2RAY_AGENT_BASE}/tuic" && -f "${V2RAY_AGENT_BASE}/tuic/tuic" ]]; then
+            if [[ -d "${V2RAY_AGENT_BASE}/tuic/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/tuic/conf/config.json" ]]; then
+                tuicConfigPath=${V2RAY_AGENT_BASE}/tuic/conf/
             fi
         fi
     fi
@@ -423,9 +429,9 @@ checkBTPanel() {
                     checkBTPanel
                 else
                     domain=${btDomain}
-                    if [[ ! -f "/etc/v2ray-agent/tls/${btDomain}.crt" && ! -f "/etc/v2ray-agent/tls/${btDomain}.key" ]]; then
-                        ln -s "/www/server/panel/vhost/cert/${btDomain}/fullchain.pem" "/etc/v2ray-agent/tls/${btDomain}.crt"
-                        ln -s "/www/server/panel/vhost/cert/${btDomain}/privkey.pem" "/etc/v2ray-agent/tls/${btDomain}.key"
+                    if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt" && ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.key" ]]; then
+                        ln -s "/www/server/panel/vhost/cert/${btDomain}/fullchain.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt"
+                        ln -s "/www/server/panel/vhost/cert/${btDomain}/privkey.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.key"
                     fi
 
                     nginxStaticPath="/www/wwwroot/${btDomain}/"
@@ -671,7 +677,7 @@ showInstallStatus() {
         if [[ -n ${currentInstallProtocolType} ]]; then
             echoContent yellow "Installed protocol: \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q 0; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             if [[ "${coreInstallType}" == 2 ]]; then
                 echoContent yellow "VLESS+TCP[TLS] \c"
             else
@@ -679,35 +685,35 @@ showInstallStatus() {
             fi
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q trojan; then
+        if [[ "${currentInstallProtocolType}" == *trojan* ]]; then
             if [[ "${coreInstallType}" == 1 ]]; then
                 echoContent yellow "Trojan+TCP[TLS_Vision] \c"
             fi
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 1; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             echoContent yellow "VLESS+WS[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 2; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             echoContent yellow "Trojan+gRPC[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 3; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             echoContent yellow "VMess+WS[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 4; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             echoContent yellow "Trojan+TCP[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 5; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             echoContent yellow "VLESS+gRPC[TLS] \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q 7; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             echoContent yellow "VLESS+Reality+Vision \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q 8; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             echoContent yellow "VLESS+Reality+gRPC \c"
         fi
     fi
@@ -716,19 +722,19 @@ showInstallStatus() {
 # Clean up old residue
 cleanUp() {
     if [[ "$1" == "v2rayClean" ]]; then
-        rm -rf "$(find /etc/v2ray-agent/v2ray/* | grep -E '(config_full.json|conf)')"
+        rm -rf "$(find ${V2RAY_AGENT_BASE}/v2ray/* | grep -E '(config_full.json|conf)')"
         handleV2Ray stop >/dev/null
         rm -f /etc/systemd/system/v2ray.service
     elif [[ "$1" == "xrayClean" ]]; then
-        rm -rf "$(find /etc/v2ray-agent/xray/* | grep -E '(config_full.json|conf)')"
+        rm -rf "$(find ${V2RAY_AGENT_BASE}/xray/* | grep -E '(config_full.json|conf)')"
         handleXray stop >/dev/null
         rm -f /etc/systemd/system/xray.service
 
     elif [[ "$1" == "v2rayDel" ]]; then
-        rm -rf /etc/v2ray-agent/v2ray/*
+        rm -rf ${V2RAY_AGENT_BASE}/v2ray/*
 
     elif [[ "$1" == "xrayDel" ]]; then
-        rm -rf /etc/v2ray-agent/xray/*
+        rm -rf ${V2RAY_AGENT_BASE}/xray/*
     fi
 }
 initVar "$1"
@@ -744,28 +750,28 @@ readXrayCoreRealityConfig
 
 #Initialize the installation directory
 mkdirTools() {
-    mkdir -p /etc/v2ray-agent/tls
-    mkdir -p /etc/v2ray-agent/subscribe_local/default
-    mkdir -p /etc/v2ray-agent/subscribe_local/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/tls
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_local/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_local/clashMeta
 
-    mkdir -p /etc/v2ray-agent/subscribe_remote/default
-    mkdir -p /etc/v2ray-agent/subscribe_remote/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_remote/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta
 
-    mkdir -p /etc/v2ray-agent/subscribe/default
-    mkdir -p /etc/v2ray-agent/subscribe/clashMetaProfiles
-    mkdir -p /etc/v2ray-agent/subscribe/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/clashMetaProfiles
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/clashMeta
 
-    mkdir -p /etc/v2ray-agent/v2ray/conf
-    mkdir -p /etc/v2ray-agent/v2ray/tmp
-    mkdir -p /etc/v2ray-agent/xray/conf
-    mkdir -p /etc/v2ray-agent/xray/tmp
-    mkdir -p /etc/v2ray-agent/hysteria/conf
+    mkdir -p ${V2RAY_AGENT_BASE}/v2ray/conf
+    mkdir -p ${V2RAY_AGENT_BASE}/v2ray/tmp
+    mkdir -p ${V2RAY_AGENT_BASE}/xray/conf
+    mkdir -p ${V2RAY_AGENT_BASE}/xray/tmp
+    mkdir -p ${V2RAY_AGENT_BASE}/hysteria/conf
     mkdir -p /etc/systemd/system/
     mkdir -p /tmp/v2ray-agent-tls/
 
-    mkdir -p /etc/v2ray-agent/warp
+    mkdir -p ${V2RAY_AGENT_BASE}/warp
 
-    mkdir -p /etc/v2ray-agent/tuic/conf
+    mkdir -p ${V2RAY_AGENT_BASE}/tuic/conf
 }
 
 # Install toolkit
@@ -776,14 +782,24 @@ installTools() {
         dpkg --configure -a
     fi
 
-    if [[ -n $(pgrep -f "apt") ]]; then
-        pgrep -f apt | xargs kill -9
-    fi
+    # Wait for dpkg/apt lock release instead of force-killing (avoids corrupting package database)
+    local _dpkg_lock="/var/lib/dpkg/lock-frontend"
+    local _lock_wait=0
+    while fuser "$_dpkg_lock" >/dev/null 2>&1; do
+        if [[ ${_lock_wait} -ge 120 ]]; then
+            echoContent yellow " ---> dpkg lock wait timeout (120s), possible zombie process"
+            echoContent yellow " ---> If sure no other install process: rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock"
+            break
+        fi
+        echoContent yellow " ---> Detected apt/dpkg running, waiting for lock release... (${_lock_wait}s)"
+        sleep 5
+        ((_lock_wait += 5))
+    done
 
     echoContent green " ---> Check and install updates [The new machine will be very slow. If there is no response for a long time, please stop it manually and then execute it again]"
 
-    ${upgrade} >/etc/v2ray-agent/install.log 2>&1
-    if grep <"/etc/v2ray-agent/install.log" -q "changed"; then
+    ${upgrade} >${V2RAY_AGENT_BASE}/install.log 2>&1
+    if grep <"${V2RAY_AGENT_BASE}/install.log" -q "changed"; then
         ${updateReleaseInfoChange} >/dev/null 2>&1
     fi
 
@@ -908,7 +924,7 @@ installTools() {
         if [[ -n "${policyCoreUtils}" ]]; then
             ${installType} ${policyCoreUtils} >/dev/null 2>&1
         fi
-        if [[ -n $(which semanage) ]]; then
+        if [[ -n $(command -v semanage 2>/dev/null) ]]; then
             semanage port -a -t http_port_t -p tcp 31300
 
         fi
@@ -918,11 +934,23 @@ installTools() {
     else
         if [[ ! -d "$HOME/.acme.sh" ]] || [[ -d "$HOME/.acme.sh" && -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
             echoContent green " ---> Install acme.sh"
-            curl -s https://get.acme.sh | sh >/etc/v2ray-agent/tls/acme.log 2>&1
+            # Download first, verify, then execute (avoid curl|sh risk)
+            curl -s https://get.acme.sh -o /tmp/acme.sh.install.tmp >/dev/null 2>&1
+            if [[ ! -s /tmp/acme.sh.install.tmp ]]; then
+                echoContent red "  acme.sh download failed--->"
+                exit 0
+            fi
+            if ! head -1 /tmp/acme.sh.install.tmp | grep -q '#!/'; then
+                echoContent red "  acme.sh download content abnormal, may be tampered--->"
+                rm -f /tmp/acme.sh.install.tmp
+                exit 0
+            fi
+            sh /tmp/acme.sh.install.tmp >${V2RAY_AGENT_BASE}/tls/acme.log 2>&1
+            rm -f /tmp/acme.sh.install.tmp
 
             if [[ ! -d "$HOME/.acme.sh" ]] || [[ -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
                 echoContent red "acme installation failed--->"
-                tail -n 100 /etc/v2ray-agent/tls/acme.log
+                tail -n 100 ${V2RAY_AGENT_BASE}/tls/acme.log
                 echoContent yellow "Error troubleshooting:"
                 echoContent red "1.Failed to obtain Github files. Please wait for Github to recover and try again. The recovery progress can be viewed [https://www.githubstatus.com/]"
                 echoContent red "2.There is a bug in the acme.sh script, please check [https://github.com/acmesh-official/acme.sh] issues"
@@ -1008,7 +1036,7 @@ installWarp() {
 
     echoContent green " ---> Install WARP"
     ${installType} cloudflare-warp >/dev/null 2>&1
-    if [[ -z $(which warp-cli) ]]; then
+    if [[ -z $(command -v warp-cli 2>/dev/null) ]]; then
         echoContent red " ---> Failed to install WARP"
         exit 0
     fi
@@ -1215,7 +1243,7 @@ server {
 
 	location ~ ^/s/(clashMeta|default|clashMetaProfiles)/(.*) {
         default_type 'text/plain; charset=utf-8';
-        alias /etc/v2ray-agent/subscribe/\$1/\$2;
+        alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
     }
 
     location /${currentPath}grpc {
@@ -1252,7 +1280,7 @@ server {
 	root ${nginxStaticPath};
 	location ~ ^/s/(clashMeta|default|clashMetaProfiles)/(.*) {
         default_type 'text/plain; charset=utf-8';
-        alias /etc/v2ray-agent/subscribe/\$1/\$2;
+        alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
     }
 	location /${currentPath}grpc {
 		client_max_body_size 0;
@@ -1277,7 +1305,7 @@ server {
 	root ${nginxStaticPath};
 	location ~ ^/s/(clashMeta|default|clashMetaProfiles)/(.*) {
         default_type 'text/plain; charset=utf-8';
-        alias /etc/v2ray-agent/subscribe/\$1/\$2;
+        alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
     }
 	location /${currentPath}trojangrpc {
 		client_max_body_size 0;
@@ -1302,7 +1330,7 @@ server {
 
     location ~ ^/s/(clashMeta|default|clashMetaProfiles)/(.*) {
             default_type 'text/plain; charset=utf-8';
-            alias /etc/v2ray-agent/subscribe/\$1/\$2;
+            alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
         }
 	location / {
 	}
@@ -1317,7 +1345,7 @@ server {
 	root ${nginxStaticPath};
 	location ~ ^/s/(clashMeta|default|clashMetaProfiles)/(.*) {
             default_type 'text/plain; charset=utf-8';
-            alias /etc/v2ray-agent/subscribe/\$1/\$2;
+            alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
         }
 	location / {
 		add_header Strict-Transport-Security "max-age=15552000; preload" always;
@@ -1406,7 +1434,7 @@ switchSSLType() {
             sslType="letsencrypt"
             ;;
         esac
-        echo "${sslType}" >/etc/v2ray-agent/tls/ssl_type
+        echo "${sslType}" >${V2RAY_AGENT_BASE}/tls/ssl_type
 
     fi
 }
@@ -1447,10 +1475,10 @@ selectAcmeInstallSSL() {
 acmeInstallSSL() {
     if [[ "${dnsSSLStatus}" == "true" ]]; then
 
-        sudo "$HOME/.acme.sh/acme.sh" --issue -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --dns --yes-I-know-dns-manual-mode-enough-go-ahead-please -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+        sudo "$HOME/.acme.sh/acme.sh" --issue -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --dns --yes-I-know-dns-manual-mode-enough-go-ahead-please -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
 
         local txtValue=
-        txtValue=$(tail -n 10 /etc/v2ray-agent/tls/acme.log | grep "TXT value" | awk -F "'" '{print $2}')
+        txtValue=$(tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep "TXT value" | awk -F "'" '{print $2}')
         if [[ -n "${txtValue}" ]]; then
             echoContent green " ---> Please add DNS TXT record manually"
             echoContent yellow " ---> Please refer to this tutorial for adding method, https://github.com/mack-a/v2ray-agent/blob/master/documents/dns_txt.md"
@@ -1467,9 +1495,9 @@ acmeInstallSSL() {
                     echoContent green " ---> TXT record verification passed"
                     echoContent green " ---> Generating certificate"
                     if [[ -n "${installSSLIPv6}" ]]; then
-                        sudo "$HOME/.acme.sh/acme.sh" --renew -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --yes-I-know-dns-manual-mode-enough-go-ahead-please --ecc --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+                        sudo "$HOME/.acme.sh/acme.sh" --renew -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --yes-I-know-dns-manual-mode-enough-go-ahead-please --ecc --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
                     else
-                        sudo "$HOME/.acme.sh/acme.sh" --renew -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --yes-I-know-dns-manual-mode-enough-go-ahead-please --ecc --server "${sslType}" 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+                        sudo "$HOME/.acme.sh/acme.sh" --renew -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --yes-I-know-dns-manual-mode-enough-go-ahead-please --ecc --server "${sslType}" 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
                     fi
                 else
                     echoContent red " ---> Verification failed, please wait 1-2 minutes and try again"
@@ -1482,7 +1510,7 @@ acmeInstallSSL() {
         fi
     else
         echoContent green " ---> Generating certificate"
-        sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+        sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
     fi
 }
 # Custom port
@@ -1554,18 +1582,18 @@ installTLS() {
     local tlsDomain=${domain}
 
     # Install tls
-    if [[ -f "/etc/v2ray-agent/tls/${tlsDomain}.crt" && -f "/etc/v2ray-agent/tls/${tlsDomain}.key" && -n $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]] || [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]]; then
+    if [[ -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" && -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" && -n $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]] || [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]]; then
         echoContent green " ---> Certificate detected"
         # checkTLStatus
         renewalTLS
 
-        if [[ -z $(find /etc/v2ray-agent/tls/ -name "${tlsDomain}.crt") ]] || [[ -z $(find /etc/v2ray-agent/tls/ -name "${tlsDomain}.key") ]] || [[ -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+        if [[ -z $(find ${V2RAY_AGENT_BASE}/tls/ -name "${tlsDomain}.crt") ]] || [[ -z $(find ${V2RAY_AGENT_BASE}/tls/ -name "${tlsDomain}.key") ]] || [[ -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
         else
             echoContent yellow " ---> If the certificate has not expired or is customized, please select [n]\n"
             read -r -p "Reinstall? [y/n]:" reInstallStatus
             if [[ "${reInstallStatus}" == "y" ]]; then
-                rm -rf /etc/v2ray-agent/tls/*
+                rm -rf ${V2RAY_AGENT_BASE}/tls/*
                 installTLS "$1"
             fi
         fi
@@ -1583,16 +1611,16 @@ installTLS() {
         # if [[ "${installDNSACMEStatus}" == "true" ]]; then
         # echo
         # if [[ -d "$HOME/.acme.sh/*.${dnsTLSDomain}_ecc" && -f "$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}. key" && -f "$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}.cer" ]]; then
-        # sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" -- keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+        # sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" -- keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
         # fi
         #
         #        el
         if [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
         fi
 
-        if [[ ! -f "/etc/v2ray-agent/tls/${tlsDomain}.crt" || ! -f "/etc/v2ray-agent/tls/${tlsDomain}.key" ]] || [[ -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.key") || -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]]; then
-            tail -n 10 /etc/v2ray-agent/tls/acme.log
+        if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" || ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" ]] || [[ -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key") || -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
+            tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log
             if [[ ${installTLSCount} == "1" ]]; then
                 echoContent red " ---> TLS installation failed, please check the acme log"
                 exit 0
@@ -1601,7 +1629,7 @@ installTLS() {
             installTLSCount=1
             echo
 
-            if tail -n 10 /etc/v2ray-agent/tls/acme.log | grep -q "Could not validate email address as valid"; then
+            if tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep -q "Could not validate email address as valid"; then
                 echoContent red " ---> The email cannot pass SSL vendor verification, please re-enter"
                 echo
                 customSSLEmail "validate email"
@@ -1689,9 +1717,9 @@ nginxBlog() {
 # Modify http_port_t port
 updateSELinuxHTTPPortT() {
 
-    $(find /usr/bin /usr/sbin | grep -w journalctl) -xe >/etc/v2ray-agent/nginx_error.log 2>&1
+    $(find /usr/bin /usr/sbin | grep -w journalctl) -xe >${V2RAY_AGENT_BASE}/nginx_error.log 2>&1
 
-    if find /usr/bin /usr/sbin | grep -q -w semanage && find /usr/bin /usr/sbin | grep -q -w getenforce && grep -E "31300|31302" </etc/v2ray-agent/nginx_error.log | grep -q "Permission denied"; then
+    if find /usr/bin /usr/sbin | grep -q -w semanage && find /usr/bin /usr/sbin | grep -q -w getenforce && grep -E "31300|31302" <${V2RAY_AGENT_BASE}/nginx_error.log | grep -q "Permission denied"; then
         echoContent red " ---> Check if the SELinux port is open"
         if ! $(find /usr/bin /usr/sbin | grep -w semanage) port -l | grep http_port | grep -q 31300; then
             $(find /usr/bin /usr/sbin | grep -w semanage) port -a -t http_port_t -p tcp 31300
@@ -1713,7 +1741,7 @@ updateSELinuxHTTPPortT() {
 handleNginx() {
 
     if [[ -z $(pgrep -f "nginx") ]] && [[ "$1" == "start" ]]; then
-        systemctl start nginx 2>/etc/v2ray-agent/nginx_error.log
+        systemctl start nginx 2>${V2RAY_AGENT_BASE}/nginx_error.log
 
         sleep 0.5
 
@@ -1721,7 +1749,7 @@ handleNginx() {
             echoContent red " ---> Nginx failed to start"
             echoContent red " ---> Please try to install nginx manually and execute the script again"
 
-            if grep -q "journalctl -xe" </etc/v2ray-agent/nginx_error.log; then
+            if grep -q "journalctl -xe" <${V2RAY_AGENT_BASE}/nginx_error.log; then
                 updateSELinuxHTTPPortT
             fi
 
@@ -1744,12 +1772,12 @@ handleNginx() {
 installCronTLS() {
     if [[ -z "${btDomain}" ]]; then
         echoContent skyBlue "\nProgress$1/${totalProgress}: Add scheduled maintenance certificate"
-        crontab -l >/etc/v2ray-agent/backup_crontab.cron
+        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
         local historyCrontab
-        historyCrontab=$(sed '/v2ray-agent/d;/acme.sh/d' /etc/v2ray-agent/backup_crontab.cron)
-        echo "${historyCrontab}" >/etc/v2ray-agent/backup_crontab.cron
-        echo "30 1 * * * /bin/bash /etc/v2ray-agent/install.sh RenewTLS >> /etc/v2ray-agent/crontab_tls.log 2>&1" >>/etc/v2ray-agent/backup_crontab.cron
-        crontab /etc/v2ray-agent/backup_crontab.cron
+        historyCrontab=$(sed '/v2ray-agent/d;/acme.sh/d' ${V2RAY_AGENT_BASE}/backup_crontab.cron)
+        echo "${historyCrontab}" >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        echo "30 1 * * * /bin/bash ${V2RAY_AGENT_BASE}/install.sh RenewTLS >> ${V2RAY_AGENT_BASE}/crontab_tls.log 2>&1" >>${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab ${V2RAY_AGENT_BASE}/backup_crontab.cron
         echoContent green "\n ---> Add scheduled maintenance certificate successfully"
     fi
 }
@@ -1761,9 +1789,9 @@ installCronUpdateGeo() {
             exit 0
         fi
         echoContent skyBlue "\nProgress 1/1: Add regularly updated geo files"
-        crontab -l >/etc/v2ray-agent/backup_crontab.cron
-        echo "35 1 * * * /bin/bash /etc/v2ray-agent/install.sh UpdateGeo >> /etc/v2ray-agent/crontab_tls.log 2>&1" >>/etc/v2ray-agent/backup_crontab.cron
-        crontab /etc/v2ray-agent/backup_crontab.cron
+        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        echo "35 1 * * * /bin/bash ${V2RAY_AGENT_BASE}/install.sh UpdateGeo >> ${V2RAY_AGENT_BASE}/crontab_tls.log 2>&1" >>${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab ${V2RAY_AGENT_BASE}/backup_crontab.cron
         echoContent green "\n ---> Adding scheduled update geo file successfully"
     fi
 }
@@ -1780,8 +1808,8 @@ renewalTLS() {
         domain=${tlsDomain}
     fi
 
-    if [[ -f "/etc/v2ray-agent/tls/ssl_type" ]]; then
-        if grep -q "buypass" <"/etc/v2ray-agent/tls/ssl_type"; then
+    if [[ -f "${V2RAY_AGENT_BASE}/tls/ssl_type" ]]; then
+        if grep -q "buypass" <"${V2RAY_AGENT_BASE}/tls/ssl_type"; then
             sslRenewalDays=180
         fi
     fi
@@ -1822,7 +1850,7 @@ renewalTLS() {
             fi
 
             sudo "$HOME/.acme.sh/acme.sh" --cron --home "$HOME/.acme.sh"
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath /etc/v2ray-agent/tls/"${domain}.crt" --keypath /etc /v2ray-agent/tls/"${domain}.key" --ecc
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath ${V2RAY_AGENT_BASE}/tls/"${domain}.crt" --keypath /etc /v2ray-agent/tls/"${domain}.key" --ecc
             reloadCore
             handleNginx start
         else
@@ -1870,25 +1898,25 @@ installV2Ray() {
 
         echoContent green " ---> v2ray-core version:${version}"
         # if wget --help | grep -q show-progress; then
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip"
         #else
-        # wget -c -P /etc/v2ray-agent/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip" >/dev/ null 2>&1
+        # wget -c -P ${V2RAY_AGENT_BASE}/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip" >/dev/ null 2>&1
         # fi
 
-        unzip -o "/etc/v2ray-agent/v2ray/${v2rayCoreCPUVendor}.zip" -d /etc/v2ray-agent/v2ray >/dev/null
-        rm -rf "/etc/v2ray-agent/v2ray/${v2rayCoreCPUVendor}.zip"
+        unzip -o "${V2RAY_AGENT_BASE}/v2ray/${v2rayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/v2ray >/dev/null
+        rm -rf "${V2RAY_AGENT_BASE}/v2ray/${v2rayCoreCPUVendor}.zip"
     else
         if [[ "${selectCoreType}" == "3" ]]; then
             echoContent green " ---> Lock v2ray-core version to v4.32.1"
-            rm -f /etc/v2ray-agent/v2ray/v2ray
-            rm -f /etc/v2ray-agent/v2ray/v2ctl
+            rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ray
+            rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ctl
             installV2Ray "$1"
         else
-            echoContent green " ---> v2ray-core version:$(/etc/v2ray-agent/v2ray/v2ray --version | awk '{print $2}' | head -1)"
+            echoContent green " ---> v2ray-core version:$(${V2RAY_AGENT_BASE}/v2ray/v2ray --version | awk '{print $2}' | head -1)"
             read -r -p "Update or upgrade? [y/n]:" reInstallV2RayStatus
             if [[ "${reInstallV2RayStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/v2ray/v2ray
-                rm -f /etc/v2ray-agent/v2ray/v2ctl
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ray
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ctl
                 installV2Ray "$1"
             fi
         fi
@@ -1905,14 +1933,14 @@ installHysteria() {
         version=$(curl -s "https://api.github.com/repos/apernet/hysteria/releases?per_page=10" | jq -r ".[]|select (.prerelease==${prereleaseStatus})|.tag_name" | grep -v "app/v2" | head -1)
 
         echoContent green " ---> Hysteria version:${version}"
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/hysteria/ "https://github.com/apernet/hysteria/releases/download/${version}/${hysteriaCoreCPUVendor}"
-        mv "/etc/v2ray-agent/hysteria/${hysteriaCoreCPUVendor}" /etc/v2ray-agent/hysteria/hysteria
-        chmod 655 /etc/v2ray-agent/hysteria/hysteria
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/hysteria/ "https://github.com/apernet/hysteria/releases/download/${version}/${hysteriaCoreCPUVendor}"
+        mv "${V2RAY_AGENT_BASE}/hysteria/${hysteriaCoreCPUVendor}" ${V2RAY_AGENT_BASE}/hysteria/hysteria
+        chmod 655 ${V2RAY_AGENT_BASE}/hysteria/hysteria
     else
-        echoContent green " ---> Hysteria version:$(/etc/v2ray-agent/hysteria/hysteria --version | awk '{print $3}')"
+        echoContent green " ---> Hysteria version:$(${V2RAY_AGENT_BASE}/hysteria/hysteria --version | awk '{print $3}')"
         read -r -p "Would you like to update or upgrade? [y/n]:" reInstallHysteriaStatus
         if [[ "${reInstallHysteriaStatus}" == "y" ]]; then
-            rm -f /etc/v2ray-agent/hysteria/hysteria
+            rm -f ${V2RAY_AGENT_BASE}/hysteria/hysteria
             installHysteria "$1"
         fi
     fi
@@ -1929,14 +1957,14 @@ installTuic() {
         version=$(curl -s "https://api.github.com/repos/EAimTY/tuic/releases?per_page=1" | jq -r '.[]|select (.prerelease==false)|.tag_name')
 
         echoContent green " ---> Tuic version:${version}"
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/tuic/ "https://github.com/EAimTY/tuic/releases/download/${version}/${version}${tuicCoreCPUVendor}"
-        mv "/etc/v2ray-agent/tuic/${version}${tuicCoreCPUVendor}" /etc/v2ray-agent/tuic/tuic
-        chmod 655 /etc/v2ray-agent/tuic/tuic
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/tuic/ "https://github.com/EAimTY/tuic/releases/download/${version}/${version}${tuicCoreCPUVendor}"
+        mv "${V2RAY_AGENT_BASE}/tuic/${version}${tuicCoreCPUVendor}" ${V2RAY_AGENT_BASE}/tuic/tuic
+        chmod 655 ${V2RAY_AGENT_BASE}/tuic/tuic
     else
-        echoContent green " ---> Tuic version:$(/etc/v2ray-agent/tuic/tuic -v)"
+        echoContent green " ---> Tuic version:$(${V2RAY_AGENT_BASE}/tuic/tuic -v)"
         read -r -p "Would you like to update or upgrade? [y/n]:" reInstallTuicStatus
         if [[ "${reInstallTuicStatus}" == "y" ]]; then
-            rm -f /etc/v2ray-agent/tuic/tuic
+            rm -f ${V2RAY_AGENT_BASE}/tuic/tuic
             tuicConfigPath=
             installTuic "$1"
         fi
@@ -1965,29 +1993,29 @@ installXray() {
 
         echoContent green " ---> Xray-core version:${version}"
 
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
-        if [[ ! -f "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" ]]; then
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+        if [[ ! -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" ]]; then
             echoContent red " ---> Core download failed, please try installation again"
             exit 0
         fi
 
-        unzip -o "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" -d /etc/v2ray-agent/xray >/dev/null
-        rm -rf "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip"
+        unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/xray >/dev/null
+        rm -rf "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
 
         version=$(curl -s https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases?per_page=1 | jq -r '.[]|.tag_name')
         echoContent skyBlue "------------------------Version-------------------------------"
         echo "version:${version}"
-        rm /etc/v2ray-agent/xray/geo* >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/geo* >/dev/null 2>&1
 
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
 
-        chmod 655 /etc/v2ray-agent/xray/xray
+        chmod 655 ${V2RAY_AGENT_BASE}/xray/xray
     else
-        echoContent green " ---> Xray-core version:$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+        echoContent green " ---> Xray-core version:$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
         read -r -p "Would you like to update or upgrade? [y/n]:" reInstallXrayStatus
         if [[ "${reInstallXrayStatus}" == "y" ]]; then
-            rm -f /etc/v2ray-agent/xray/xray
+            rm -f ${V2RAY_AGENT_BASE}/xray/xray
             installXray "$1" "$2"
         fi
     fi
@@ -1996,7 +2024,7 @@ installXray() {
 # v2ray version management
 v2rayVersionManageMenu() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: V2Ray version management"
-    if [[ ! -d "/etc/v2ray-agent/v2ray/" ]]; then
+    if [[ ! -d "${V2RAY_AGENT_BASE}/v2ray/" ]]; then
         echoContent red " ---> The installation directory is not detected, please execute the script to install the content"
         menu
         exit 0
@@ -2045,7 +2073,7 @@ v2rayVersionManageMenu() {
 # xray version management
 xrayVersionManageMenu() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: Xray version management"
-    if [[ ! -d "/etc/v2ray-agent/xray/" ]]; then
+    if [[ ! -d "${V2RAY_AGENT_BASE}/xray/" ]]; then
         echoContent red " ---> The installation directory is not detected, please execute the script to install the content"
         menu
         exit 0
@@ -2126,17 +2154,17 @@ updateV2Ray() {
         fi
         echoContent green " ---> v2ray-core version:${version}"
         # if wget --help | grep -q show-progress; then
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/v2ray/ "https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip"
         #else
-        # wget -c -P "/etc/v2ray-agent/v2ray/ https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip" >/dev/ null 2>&1
+        # wget -c -P "${V2RAY_AGENT_BASE}/v2ray/ https://github.com/v2fly/v2ray-core/releases/download/${version}/${v2rayCoreCPUVendor}.zip" >/dev/ null 2>&1
         #fi
 
-        unzip -o "/etc/v2ray-agent/v2ray/${v2rayCoreCPUVendor}.zip" -d /etc/v2ray-agent/v2ray >/dev/null
-        rm -rf "/etc/v2ray-agent/v2ray/${v2rayCoreCPUVendor}.zip"
+        unzip -o "${V2RAY_AGENT_BASE}/v2ray/${v2rayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/v2ray >/dev/null
+        rm -rf "${V2RAY_AGENT_BASE}/v2ray/${v2rayCoreCPUVendor}.zip"
         handleV2Ray stop
         handleV2Ray start
     else
-        echoContent green " ---> Current v2ray-core version: $(/etc/v2ray-agent/v2ray/v2ray --version | awk '{print $2}' | head -1)"
+        echoContent green " ---> Current v2ray-core version: $(${V2RAY_AGENT_BASE}/v2ray/v2ray --version | awk '{print $2}' | head -1)"
 
         if [[ -n "$1" ]]; then
             version=$1
@@ -2151,24 +2179,24 @@ updateV2Ray() {
             read -r -p "The rollback version is ${version}, do you want to continue? [y/n]:" rollbackV2RayStatus
             if [[ "${rollbackV2RayStatus}" == "y" ]]; then
                 if [[ "${coreInstallType}" == "2" ]]; then
-                    echoContent green " ---> Current v2ray-core version: $(/etc/v2ray-agent/v2ray/v2ray --version | awk '{print $2}' | head -1)"
+                    echoContent green " ---> Current v2ray-core version: $(${V2RAY_AGENT_BASE}/v2ray/v2ray --version | awk '{print $2}' | head -1)"
                 elif [[ "${coreInstallType}" == "1" ]]; then
-                    echoContent green " ---> Current Xray-core version: $(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+                    echoContent green " ---> Current Xray-core version: $(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
                 fi
 
                 handleV2Ray stop
-                rm -f /etc/v2ray-agent/v2ray/v2ray
-                rm -f /etc/v2ray-agent/v2ray/v2ctl
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ray
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ctl
                 updateV2Ray "${version}"
             else
                 echoContent green " ---> Abandon the rollback version"
             fi
-        elif [[ "${version}" == "v$(/etc/v2ray-agent/v2ray/v2ray --version | awk '{print $2}' | head -1)" ]]; then
+        elif [[ "${version}" == "v$(${V2RAY_AGENT_BASE}/v2ray/v2ray --version | awk '{print $2}' | head -1)" ]]; then
             read -r -p "The current version is the same as the latest version. Do you want to reinstall? [y/n]:" reInstallV2RayStatus
             if [[ "${reInstallV2RayStatus}" == "y" ]]; then
                 handleV2Ray stop
-                rm -f /etc/v2ray-agent/v2ray/v2ray
-                rm -f /etc/v2ray-agent/v2ray/v2ctl
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ray
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ctl
                 updateV2Ray
             else
                 echoContent green " ---> Give up and reinstall"
@@ -2176,8 +2204,8 @@ updateV2Ray() {
         else
             read -r -p "The latest version is: ${version}, do you want to update? [y/n]:" installV2RayStatus
             if [[ "${installV2RayStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/v2ray/v2ray
-                rm -f /etc/v2ray-agent/v2ray/v2ctl
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ray
+                rm -f ${V2RAY_AGENT_BASE}/v2ray/v2ctl
                 updateV2Ray
             else
                 echoContent green " ---> Abort update"
@@ -2199,15 +2227,15 @@ updateXray() {
 
         echoContent green " ---> Xray-core version:${version}"
 
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
 
-        unzip -o "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" -d /etc/v2ray-agent/xray >/dev/null
-        rm -rf "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip"
-        chmod 655 /etc/v2ray-agent/xray/xray
+        unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/xray >/dev/null
+        rm -rf "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+        chmod 655 ${V2RAY_AGENT_BASE}/xray/xray
         handleXray stop
         handleXray start
     else
-        echoContent green " ---> Current Xray-core version: $(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+        echoContent green " ---> Current Xray-core version: $(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
 
         if [[ -n "$1" ]]; then
             version=$1
@@ -2218,20 +2246,20 @@ updateXray() {
         if [[ -n "$1" ]]; then
             read -r -p "The rollback version is ${version}, do you want to continue? [y/n]:" rollbackXrayStatus
             if [[ "${rollbackXrayStatus}" == "y" ]]; then
-                echoContent green " ---> Current Xray-core version: $(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+                echoContent green " ---> Current Xray-core version: $(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
 
                 handleXray stop
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray "${version}"
             else
                 echoContent green " ---> Abandon the rollback version"
             fi
-        elif [[ "${version}" == "v$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)" ]]; then
+        elif [[ "${version}" == "v$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)" ]]; then
             read -r -p "The current version is the same as the latest version. Do you want to reinstall? [y/n]:" reInstallXrayStatus
             if [[ "${reInstallXrayStatus}" == "y" ]]; then
                 handleXray stop
-                rm -f /etc/v2ray-agent/xray/xray
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray
             else
                 echoContent green " ---> Give up and reinstall"
@@ -2239,7 +2267,7 @@ updateXray() {
         else
             read -r -p "The latest version is: ${version}, is it updated? [y/n]:" installXrayStatus
             if [[ "${installXrayStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray
             else
                 echoContent green " ---> Abort update"
@@ -2270,7 +2298,7 @@ installV2RayService() {
     if [[ -n $(find /bin /usr/bin -name "systemctl") ]]; then
         rm -rf /etc/systemd/system/v2ray.service
         touch /etc/systemd/system/v2ray.service
-        execStart='/etc/v2ray-agent/v2ray/v2ray -confdir /etc/v2ray-agent/v2ray/conf'
+        execStart="${V2RAY_AGENT_BASE}/v2ray/v2ray -confdir ${V2RAY_AGENT_BASE}/v2ray/conf"
         cat <<EOF >/etc/systemd/system/v2ray.service
 [Unit]
 Description=V2Ray - A unified platform for anti-censorship
@@ -2304,7 +2332,7 @@ installHysteriaService() {
     if [[ -n $(find /bin /usr/bin -name "systemctl") ]]; then
         rm -rf /etc/systemd/system/hysteria.service
         touch /etc/systemd/system/hysteria.service
-        execStart='/etc/v2ray-agent/hysteria/hysteria --log-level info -c /etc/v2ray-agent/hysteria/conf/config.json server'
+        execStart="${V2RAY_AGENT_BASE}/hysteria/hysteria --log-level info -c ${V2RAY_AGENT_BASE}/hysteria/conf/config.json server"
         cat <<EOF >/etc/systemd/system/hysteria.service
 [Unit]
 Description=Hysteria Service
@@ -2331,7 +2359,7 @@ installTuicService() {
     if [[ -n $(find /bin /usr/bin -name "systemctl") ]]; then
         rm -rf /etc/systemd/system/tuic.service
         touch /etc/systemd/system/tuic.service
-        execStart='/etc/v2ray-agent/tuic/tuic -c /etc/v2ray-agent/tuic/conf/config.json'
+        execStart="${V2RAY_AGENT_BASE}/tuic/tuic -c ${V2RAY_AGENT_BASE}/tuic/conf/config.json"
         cat <<EOF >/etc/systemd/system/tuic.service
 [Unit]
 Description=Tuic Service
@@ -2358,7 +2386,7 @@ installXrayService() {
     if [[ -n $(find /bin /usr/bin -name "systemctl") ]]; then
         rm -rf /etc/systemd/system/xray.service
         touch /etc/systemd/system/xray.service
-        execStart='/etc/v2ray-agent/xray/xray run -confdir /etc/v2ray-agent/xray/conf'
+        execStart="${V2RAY_AGENT_BASE}/xray/xray run -confdir ${V2RAY_AGENT_BASE}/xray/conf"
         cat <<EOF >/etc/systemd/system/xray.service
 [Unit]
 Description=Xray Service
@@ -2397,7 +2425,7 @@ handleV2Ray() {
             echoContent green " ---> V2Ray started successfully"
         else
             echoContent red "V2Ray failed to start"
-            echoContent red "Please manually execute [/etc/v2ray-agent/v2ray/v2ray -confdir /etc/v2ray-agent/v2ray/conf] and check the error log"
+            echoContent red "Please manually execute [${V2RAY_AGENT_BASE}/v2ray/v2ray -confdir ${V2RAY_AGENT_BASE}/v2ray/conf] and check the error log"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2428,7 +2456,7 @@ handleHysteria() {
             echoContent green " ---> Hysteria started successfully"
         else
             echoContent red "Hysteria startup failed"
-            echoContent red "Please manually execute [/etc/v2ray-agent/hysteria/hysteria --log-level debug -c /etc/v2ray-agent/hysteria/conf/config.json server] to view the error log"
+            echoContent red "Please manually execute [${V2RAY_AGENT_BASE}/hysteria/hysteria --log-level debug -c ${V2RAY_AGENT_BASE}/hysteria/conf/config.json server] to view the error log"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2458,7 +2486,7 @@ handleTuic() {
             echoContent green " ---> Tuic started successfully"
         else
             echoContent red "Tuic startup failed"
-            echoContent red "Please manually execute [/etc/v2ray-agent/tuic/tuic -c /etc/v2ray-agent/tuic/conf/config.json] and check the error log"
+            echoContent red "Please manually execute [${V2RAY_AGENT_BASE}/tuic/tuic -c ${V2RAY_AGENT_BASE}/tuic/conf/config.json] and check the error log"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2488,7 +2516,7 @@ handleXray() {
             echoContent green " ---> Xray started successfully"
         else
             echoContent red "Xray startup failed"
-            echoContent red "Please manually execute the following command [/etc/v2ray-agent/xray/xray -confdir /etc/v2ray-agent/xray/conf] and feedback the error log"
+            echoContent red "Please manually execute the following command [${V2RAY_AGENT_BASE}/xray/xray -confdir ${V2RAY_AGENT_BASE}/xray/conf] and feedback the error log"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2504,7 +2532,7 @@ handleXray() {
 
 # Read user data and initialize
 initXrayClients() {
-    local type=$1
+    local type=",$1,"
     local newUUID=$2
     local newEmail=$3
     if [[ -n "${newUUID}" ]]; then
@@ -2711,7 +2739,7 @@ initHysteriaNetwork() {
         echoContent yellow "\n ---> Upload speed: ${hysteriaClientUploadSpeed}\n"
     fi
 
-    cat <<EOF >/etc/v2ray-agent/hysteria/conf/client_network.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/hysteria/conf/client_network.json
 {
 	"hysteriaLag":"${hysteriaLag}",
 	"hysteriaClientUploadSpeed":"${hysteriaClientUploadSpeed}",
@@ -2835,13 +2863,13 @@ initHysteriaConfig() {
     local uuid=
     uuid=$(${ctlPath} uuid)
     getClients "${configPath}${frontingType}.json" true
-    cat <<EOF >/etc/v2ray-agent/hysteria/conf/config.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/hysteria/conf/config.json
 {
 	"listen": ":${hysteriaPort}",
 	"protocol": "${hysteriaProtocol}",
 	"disable_udp": false,
-	"cert": "/etc/v2ray-agent/tls/${currentHost}.crt",
-	"key": "/etc/v2ray-agent/tls/${currentHost}.key",
+	"cert": "${V2RAY_AGENT_BASE}/tls/${currentHost}.crt",
+	"key": "${V2RAY_AGENT_BASE}/tls/${currentHost}.key",
 	"auth": {
 		"mode": "passwords",
 		"config": []
@@ -2861,7 +2889,7 @@ initHysteriaConfig() {
 }
 EOF
 
-    addClientsHysteria "/etc/v2ray-agent/hysteria/conf/config.json" true
+    addClientsHysteria "${V2RAY_AGENT_BASE}/hysteria/conf/config.json" true
 
     # Add socks inbound
     cat <<EOF >${configPath}/02_socks_inbounds_hysteria.json
@@ -2952,12 +2980,12 @@ initTuicConfig() {
 
     initTuicPort
     initTuicProtocol
-    cat <<EOF >/etc/v2ray-agent/tuic/conf/config.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/tuic/conf/config.json
 {
     "server": "[::]:${tuicPort}",
     "users": $(initXrayClients 9),
-    "certificate": "/etc/v2ray-agent/tls/${currentHost}.crt",
-    "private_key": "/etc/v2ray-agent/tls/${currentHost}.key",
+    "certificate": "${V2RAY_AGENT_BASE}/tls/${currentHost}.crt",
+    "private_key": "${V2RAY_AGENT_BASE}/tls/${currentHost}.key",
     "congestion_control":"${tuicAlgorithm}",
     "alpn": ["h3"],
     "log_level": "warn"
@@ -2967,7 +2995,7 @@ EOF
 
 # Tuic installation
 tuicCoreInstall() {
-    if ! echo "${currentInstallProtocolType}" | grep -q "0" || [[ -z "${coreInstallType}" ]]; then
+    if [[ "${currentInstallProtocolType}" != *,0,* ]] || [[ -z "${coreInstallType}" ]]; then
         echoContent red "\n ---> Due to environmental dependencies, if you install Tuic, please install Xray-core's VLESS_TCP_TLS_Vision first"
         exit 0
     fi
@@ -2999,31 +3027,31 @@ initV2RayConfig() {
             uuid=${currentUUID}
             addClientsStatus=true
         else
-            uuid=$(/etc/v2ray-agent/v2ray/v2ctl uuid)
+            uuid=$(${V2RAY_AGENT_BASE}/v2ray/v2ctl uuid)
         fi
     elif [[ -z "${uuid}" ]]; then
-        uuid=$(/etc/v2ray-agent/v2ray/v2ctl uuid)
+        uuid=$(${V2RAY_AGENT_BASE}/v2ray/v2ctl uuid)
     fi
 
     if [[ -z "${uuid}" ]]; then
         addClientsStatus=
         echoContent red "\n ---> uuid reading error, regenerate"
-        uuid=$(/etc/v2ray-agent/v2ray/v2ctl uuid)
+        uuid=$(${V2RAY_AGENT_BASE}/v2ray/v2ctl uuid)
     fi
 
     movePreviousConfig
     # log
-    cat <<EOF >/etc/v2ray-agent/v2ray/conf/00_log.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/00_log.json
 {
   "log": {
-    "error": "/etc/v2ray-agent/v2ray/error.log",
+    "error": "${V2RAY_AGENT_BASE}/v2ray/error.log",
     "loglevel": "warning"
   }
 }
 EOF
     # outbounds
     if [[ -n "${pingIPv6}" ]]; then
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/10_ipv6_outbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/10_ipv6_outbounds.json
 {
     "outbounds": [
         {
@@ -3036,7 +3064,7 @@ EOF
 EOF
 
     else
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/10_ipv4_outbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/10_ipv4_outbounds.json
 {
     "outbounds":[
         {
@@ -3063,7 +3091,7 @@ EOF
     fi
 
     # dns
-    cat <<EOF >/etc/v2ray-agent/v2ray/conf/11_dns.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/11_dns.json
 {
     "dns": {
         "servers": [
@@ -3083,7 +3111,7 @@ EOF
         fallbacksList='{"dest":31296,"xver":1},{"alpn":"h2","dest":31302,"xver":0}'
 
         getClients "${configPath}../tmp/04_trojan_TCP_inbounds.json" "${addClientsStatus}"
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/04_trojan_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/04_trojan_TCP_inbounds.json
 {
 "inbounds":[
 	{
@@ -3113,14 +3141,14 @@ EOF
 	]
 }
 EOF
-        addClients "/etc/v2ray-agent/v2ray/conf/04_trojan_TCP_inbounds.json" "${addClientsStatus}"
+        addClients "${V2RAY_AGENT_BASE}/v2ray/conf/04_trojan_TCP_inbounds.json" "${addClientsStatus}"
     fi
 
     # VLESS_WS_TLS
     if echo "${selectCustomInstallType}" | grep -q 1 || [[ "$1" == "all" ]]; then
         fallbacksList=${fallbacksList}',{"path":"/'${customPath}'ws","dest":31297,"xver":1}'
         getClients "${configPath}../tmp/03_VLESS_WS_inbounds.json" "${addClientsStatus}"
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/03_VLESS_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/03_VLESS_WS_inbounds.json
 {
 "inbounds":[
     {
@@ -3149,7 +3177,7 @@ EOF
 ]
 }
 EOF
-        addClients "/etc/v2ray-agent/v2ray/conf/03_VLESS_WS_inbounds.json" "${addClientsStatus}"
+        addClients "${V2RAY_AGENT_BASE}/v2ray/conf/03_VLESS_WS_inbounds.json" "${addClientsStatus}"
     fi
 
     # trojan_grpc
@@ -3158,7 +3186,7 @@ EOF
             fallbacksList=${fallbacksList//31302/31304}
         fi
         getClients "${configPath}../tmp/04_trojan_gRPC_inbounds.json" "${addClientsStatus}"
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/04_trojan_gRPC_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/04_trojan_gRPC_inbounds.json
 {
     "inbounds": [
         {
@@ -3189,7 +3217,7 @@ EOF
     ]
 }
 EOF
-        addClients "/etc/v2ray-agent/v2ray/conf/04_trojan_gRPC_inbounds.json" "${addClientsStatus}"
+        addClients "${V2RAY_AGENT_BASE}/v2ray/conf/04_trojan_gRPC_inbounds.json" "${addClientsStatus}"
     fi
 
     # VMess_WS
@@ -3198,7 +3226,7 @@ EOF
 
         getClients "${configPath}../tmp/05_VMess_WS_inbounds.json" "${addClientsStatus}"
 
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/05_VMess_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/05_VMess_WS_inbounds.json
 {
 "inbounds":[
 {
@@ -3228,12 +3256,12 @@ EOF
 ]
 }
 EOF
-        addClients "/etc/v2ray-agent/v2ray/conf/05_VMess_WS_inbounds.json" "${addClientsStatus}"
+        addClients "${V2RAY_AGENT_BASE}/v2ray/conf/05_VMess_WS_inbounds.json" "${addClientsStatus}"
     fi
 
     if echo "${selectCustomInstallType}" | grep -q 5 || [[ "$1" == "all" ]]; then
         getClients "${configPath}../tmp/06_VLESS_gRPC_inbounds.json" "${addClientsStatus}"
-        cat <<EOF >/etc/v2ray-agent/v2ray/conf/06_VLESS_gRPC_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/06_VLESS_gRPC_inbounds.json
 {
     "inbounds":[
     {
@@ -3261,7 +3289,7 @@ EOF
 ]
 }
 EOF
-        addClients "/etc/v2ray-agent/v2ray/conf/06_VLESS_gRPC_inbounds.json" "${addClientsStatus}"
+        addClients "${V2RAY_AGENT_BASE}/v2ray/conf/06_VLESS_gRPC_inbounds.json" "${addClientsStatus}"
     fi
 
     # VLESS_TCP
@@ -3271,7 +3299,7 @@ EOF
         defaultPort=${customPort}
     fi
 
-    cat <<EOF >/etc/v2ray-agent/v2ray/conf/02_VLESS_TCP_inbounds.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/v2ray/conf/02_VLESS_TCP_inbounds.json
 {
 "inbounds":[
 {
@@ -3302,8 +3330,8 @@ EOF
       ],
       "certificates": [
         {
-          "certificateFile": "/etc/v2ray-agent/tls/${domain}.crt",
-          "keyFile": "/etc/v2ray-agent/tls/${domain}.key",
+          "certificateFile": "${V2RAY_AGENT_BASE}/tls/${domain}.crt",
+          "keyFile": "${V2RAY_AGENT_BASE}/tls/${domain}.key",
           "ocspStapling": 3600,
           "usage":"encipherment"
         }
@@ -3314,7 +3342,7 @@ EOF
 ]
 }
 EOF
-    addClients "/etc/v2ray-agent/v2ray/conf/02_VLESS_TCP_inbounds.json" "${addClientsStatus}"
+    addClients "${V2RAY_AGENT_BASE}/v2ray/conf/02_VLESS_TCP_inbounds.json" "${addClientsStatus}"
 
 }
 
@@ -3331,7 +3359,7 @@ initXrayFrontingConfig() {
         echoContent red " ---> Available types are not installed"
     fi
     local xtlsType=
-    if echo ${currentInstallProtocolType} | grep -q trojan; then
+    if [[ "${currentInstallProtocolType}" == *trojan* ]]; then
         xtlsType=VLESS
     else
         xtlsType=Trojan
@@ -3418,7 +3446,7 @@ initXrayConfig() {
         if [[ -n ${customUUID} ]]; then
             uuid=${customUUID}
         else
-            uuid=$(/etc/v2ray-agent/xray/xray uuid)
+            uuid=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
         fi
 
     fi
@@ -3426,7 +3454,7 @@ initXrayConfig() {
     if [[ -z "${addClientsStatus}" && -z "${uuid}" ]]; then
         addClientsStatus=
         echoContent red "\n ---> uuid reading error, randomly generated"
-        uuid=$(/etc/v2ray-agent/xray/xray uuid)
+        uuid=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
     fi
 
     if [[ -n "${uuid}" ]]; then
@@ -3435,21 +3463,21 @@ initXrayConfig() {
     fi
 
     #log
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/00_log.json" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/00_log.json" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/00_log.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/00_log.json
 {
   "log": {
-    "error": "/etc/v2ray-agent/xray/error.log",
+    "error": "${V2RAY_AGENT_BASE}/xray/error.log",
     "loglevel": "warning"
   }
 }
 EOF
     fi
 
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/12_policy.json" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/12_policy.json" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/12_policy.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/12_policy.json
 {
   "policy": {
       "levels": {
@@ -3464,9 +3492,9 @@ EOF
     fi
 
     # outbounds
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/10_ipv6_outbounds.json" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/10_ipv6_outbounds.json" ]]; then
         if [[ -n "${pingIPv6}" ]]; then
-            cat <<EOF >/etc/v2ray-agent/xray/conf/10_ipv6_outbounds.json
+            cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/10_ipv6_outbounds.json
 {
     "outbounds": [
         {
@@ -3479,7 +3507,7 @@ EOF
 EOF
 
         else
-            cat <<EOF >/etc/v2ray-agent/xray/conf/10_ipv4_outbounds.json
+            cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/10_ipv4_outbounds.json
 {
     "outbounds":[
         {
@@ -3512,8 +3540,8 @@ EOF
     fi
 
     # dns
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/11_dns.json" ]]; then
-        cat <<EOF >/etc/v2ray-agent/xray/conf/11_dns.json
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/11_dns.json" ]]; then
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/11_dns.json
 {
     "dns": {
         "servers": [
@@ -3524,8 +3552,8 @@ EOF
 EOF
     fi
     # routing
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/09_routing.json" ]]; then
-        cat <<EOF >/etc/v2ray-agent/xray/conf/09_routing.json
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/09_routing.json" ]]; then
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/09_routing.json
 {
   "routing": {
     "rules": [
@@ -3549,7 +3577,7 @@ EOF
     # trojan
     if echo "${selectCustomInstallType}" | grep -q 4 || [[ "$1" == "all" ]]; then
         fallbacksList='{"dest":31296,"xver":1},{"alpn":"h2","dest":31302,"xver":0}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/04_trojan_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json
 {
 "inbounds":[
 	{
@@ -3575,13 +3603,13 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/04_trojan_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     # VLESS_WS_TLS
     if echo "${selectCustomInstallType}" | grep -q 1 || [[ "$1" == "all" ]]; then
         fallbacksList=${fallbacksList}',{"path":"/'${customPath}'ws","dest":31297,"xver":1}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/03_VLESS_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json
 {
 "inbounds":[
     {
@@ -3606,7 +3634,7 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/03_VLESS_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json >/dev/null 2>&1
     fi
 
     # trojan_grpc
@@ -3614,7 +3642,7 @@ EOF
         if ! echo "${selectCustomInstallType}" | grep -q 5 && [[ -n ${selectCustomInstallType} ]]; then
             fallbacksList=${fallbacksList//31302/31304}
         fi
-        cat <<EOF >/etc/v2ray-agent/xray/conf/04_trojan_gRPC_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/04_trojan_gRPC_inbounds.json
 {
     "inbounds": [
         {
@@ -3641,13 +3669,13 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/04_trojan_gRPC_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/04_trojan_gRPC_inbounds.json >/dev/null 2>&1
     fi
 
     # VMess_WS
     if echo "${selectCustomInstallType}" | grep -q 3 || [[ "$1" == "all" ]]; then
         fallbacksList=${fallbacksList}',{"path":"/'${customPath}'vws","dest":31299,"xver":1}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/05_VMess_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json
 {
 "inbounds":[
 {
@@ -3671,11 +3699,11 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/05_VMess_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q 5 || [[ "$1" == "all" ]]; then
-        cat <<EOF >/etc/v2ray-agent/xray/conf/06_VLESS_gRPC_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json
 {
     "inbounds":[
     {
@@ -3698,12 +3726,12 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/06_VLESS_gRPC_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json >/dev/null 2>&1
     fi
     # VLESS Vision
     if echo "${selectCustomInstallType}" | grep -q 0 || [[ "$1" == "all" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json
 {
     "inbounds":[
         {
@@ -3729,8 +3757,8 @@ EOF
               ],
               "certificates": [
                 {
-                  "certificateFile": "/etc/v2ray-agent/tls/${domain}.crt",
-                  "keyFile": "/etc/v2ray-agent/tls/${domain}.key",
+                  "certificateFile": "${V2RAY_AGENT_BASE}/tls/${domain}.crt",
+                  "keyFile": "${V2RAY_AGENT_BASE}/tls/${domain}.key",
                   "ocspStapling": 3600,
                   "usage":"encipherment"
                 }
@@ -3742,7 +3770,7 @@ EOF
 }
 EOF
     else
-        rm /etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     # VLESS_TCP/reality
@@ -3753,7 +3781,7 @@ EOF
         initRealityClientServersName
         initRealityKey
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json
 {
   "inbounds": [
     {
@@ -3793,7 +3821,7 @@ EOF
 }
 EOF
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json
 {
   "inbounds": [
     {
@@ -3821,8 +3849,8 @@ EOF
 EOF
 
     else
-        rm /etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
-        rm /etc/v2ray-agent/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json >/dev/null 2>&1
     fi
     installSniffing
 }
@@ -3869,16 +3897,16 @@ defaultBase64Code() {
 
     if [[ "${type}" == "vlesstcp" ]]; then
 
-        if [[ "${coreInstallType}" == "1" ]] && echo "${currentInstallProtocolType}" | grep -q 0; then
+        if [[ "${coreInstallType}" == "1" ]] && [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             echoContent yellow " ---> Universal format (VLESS+TCP+TLS_Vision)"
             echoContent green " vless://${id}@${currentHost}:${currentDefaultPort}?encryption=none&security=tls&fp=chrome&type=tcp&host=${currentHost}&headerType=none&sni=${currentHost}&flow=xtls-rprx- vision#${email}\n"
 
             echoContent yellow " ---> Formatted plain text (VLESS+TCP+TLS_Vision)"
             echoContent green "Protocol type: VLESS, address: ${currentHost}, port: ${currentDefaultPort}, user ID: ${id}, security: tls, client-fingerprint: chrome, transmission method: tcp, flow: xtls-rprx -vision, account name:${email}\n"
-            cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+            cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${currentHost}:${currentDefaultPort}?encryption=none&security=tls&type=tcp&host=${currentHost}&fp=chrome&headerType=none&sni=${currentHost}&flow=xtls-rprx-vision#${email}
 EOF
-            cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+            cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${currentHost}
@@ -3899,7 +3927,7 @@ EOF
             echoContent yellow " ---> Formatted plain text (VLESS+TCP+TLS)"
             echoContent green "Protocol type: VLESS, address: ${currentHost}, port: ${currentDefaultPort}, user ID: ${id}, security: tls, client-fingerprint: chrome, transmission method: tcp, account name: ${email}\n"
 
-            cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+            cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${currentHost}:${currentDefaultPort}?security=tls&encryption=none&host=${currentHost}&fp=chrome&headerType=none&type=tcp#${email}
 EOF
             echoContent yellow " ---> QR code VLESS(VLESS+TCP+TLS)"
@@ -3912,7 +3940,7 @@ EOF
 
         echoContent yellow " ---> Formatted plain text (Trojan+TCP+TLS_Vision)"
         echoContent green "Protocol type: Trojan, address: ${currentHost}, port: ${currentDefaultPort}, user ID: ${id}, security: xtls, transmission method: tcp, flow: xtls-rprx-vision, account name: ${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 trojan://${id}@${currentHost}:${currentDefaultPort}?encryption=none&security=xtls&type=tcp&host=${currentHost}&headerType=none&sni=${currentHost}&flow=xtls-rprx-vision#${email}
 EOF
         echoContent yellow " ---> QR code Trojan(Trojan+TCP+TLS_Vision)"
@@ -3928,10 +3956,10 @@ EOF
         echoContent green "    vmess://${qrCodeBase64Default}\n"
         echoContent yellow " ---> QR code vmess(VMess+WS+TLS)"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vmess://${qrCodeBase64Default}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vmess
     server: ${add}
@@ -3959,10 +3987,10 @@ EOF
         echoContent yellow " ---> Formatted plain text (VLESS+WS+TLS)"
         echoContent green "Protocol type: VLESS, address: ${add}, disguised domain name/SNI: ${currentHost}, port: ${currentDefaultPort}, client-fingerprint: chrome, user ID: ${id}, security: tls, Transmission method: ws, path: /${currentPath}ws, account name: ${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${add}:${currentDefaultPort}?encryption=none&security=tls&type=ws&host=${currentHost}&sni=${currentHost}&fp=chrome&path=/${currentPath}ws#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${add}
@@ -3990,10 +4018,10 @@ EOF
         echoContent yellow " ---> Formatted plain text (VLESS+gRPC+TLS)"
         echoContent green "Protocol type: VLESS, address: ${add}, disguised domain name/SNI: ${currentHost}, port: ${currentDefaultPort}, user ID: ${id}, security: tls, transmission method: gRPC, alpn :h2, client-fingerprint: chrome, serviceName: ${currentPath}grpc, account name: ${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${add}:${currentDefaultPort}?encryption=none&security=tls&type=grpc&host=${currentHost}&path=${currentPath}grpc&serviceName=${currentPath}grpc&fp=chrome&alpn=h2&sni=${currentHost}#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${add}
@@ -4015,11 +4043,11 @@ EOF
         echoContent yellow " ---> Trojan(TLS)"
         echoContent green "    trojan://${id}@${currentHost}:${currentDefaultPort}?peer=${currentHost}&fp=chrome&sni=${currentHost}&alpn=http/1.1#${currentHost}_Trojan\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 trojan://${id}@${currentHost}:${currentDefaultPort}?peer=${currentHost}&fp=chrome&sni=${currentHost}&alpn=http/1.1#${email}_Trojan
 EOF
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: trojan
     server: ${currentHost}
@@ -4037,10 +4065,10 @@ EOF
 
         echoContent yellow " ---> Trojan gRPC(TLS)"
         echoContent green "    trojan://${id}@${add}:${currentDefaultPort}?encryption=none&peer=${currentHost}&fp=chrome&security=tls&type=grpc&sni=${currentHost}&alpn=h2&path=${currentPath}trojangrpc&serviceName=${currentPath}trojangrpc#${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 trojan://${id}@${add}:${currentDefaultPort}?encryption=none&peer=${currentHost}&security=tls&type=grpc&fp=chrome&sni=${currentHost}&alpn=h2&path=${currentPath}trojangrpc&serviceName=${currentPath}trojangrpc#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     server: ${add}
     port: ${currentDefaultPort}
@@ -4068,11 +4096,11 @@ EOF
             v2rayNPortHopping=",${portHoppingStart}-${portHoppingEnd}"
         fi
         echoContent green "    hysteria://${currentHost}:${hysteriaPort}?${mport}protocol=${hysteriaProtocol}&auth=${id}&peer=${currentHost}&insecure=0&alpn=h3&upmbps=${hysteriaClientUploadSpeed}&downmbps=${hysteriaClientDownloadSpeed}#${hysteriaEmail}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 hysteria://${currentHost}:${hysteriaPort}?${mport}protocol=${hysteriaProtocol}&auth=${id}&peer=${currentHost}&insecure=0&alpn=h3&upmbps=${hysteriaClientUploadSpeed}&downmbps=${hysteriaClientDownloadSpeed}#${hysteriaEmail}
 EOF
         echoContent yellow " ---> v2rayN(hysteria+TLS)"
-        cat <<EOF >"/etc/v2ray-agent/hysteria/conf/client.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/hysteria/conf/client.json"
 {
   "server": "${currentHost}:${hysteriaPort}${v2rayNPortHopping}",
   "protocol": "${hysteriaProtocol}",
@@ -4101,10 +4129,10 @@ EOF
 }
 EOF
         local v2rayNConf=
-        v2rayNConf="$(cat /etc/v2ray-agent/hysteria/conf/client.json)"
+        v2rayNConf="$(cat ${V2RAY_AGENT_BASE}/hysteria/conf/client.json)"
         echoContent green "${v2rayNConf}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${hysteriaEmail}"
     type: hysteria
     server: ${currentHost}
@@ -4128,10 +4156,10 @@ EOF
 
         echoContent yellow " ---> Formatted plain text (VLESS+reality+uTLS+Vision)"
         echoContent green "Protocol type: VLESS reality, address: $(getPublicIP), publicKey: ${currentRealityPublicKey}, shortId: 6ba85179e30d4fc2, serverNames: ${currentRealityServerNames}, port: ${currentRealityPort}, user ID: ${id}, transmission Method: tcp, account name: ${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@$(getPublicIP):${currentRealityPort}?encryption=none&security=reality&type=tcp&sni=${currentRealityServerNames}&fp=chrome&pbk=${currentRealityPublicKey}&sid=6ba85179e30d4fc2&flow=xtls-rprx-vision#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: $(getPublicIP)
@@ -4156,10 +4184,10 @@ EOF
 
         echoContent yellow " ---> Formatted plain text (VLESS+reality+uTLS+gRPC)"
         echoContent green "Protocol type: VLESS reality, serviceName: grpc, address: $(getPublicIP), publicKey: ${currentRealityPublicKey}, shortId: 6ba85179e30d4fc2, serverNames: ${currentRealityServerNames}, port: ${currentRealityPort}, user ID: ${id}, transmission method: gRPC, client-fingerprint: chrome, account name: ${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@$(getPublicIP):${currentRealityPort}?encryption=none&security=reality&type=grpc&sni=${currentRealityServerNames}&fp=chrome&pbk=${currentRealityPublicKey}&sid=6ba85179e30d4fc2&path=grpc&serviceName=grpc#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: $(getPublicIP)
@@ -4189,7 +4217,7 @@ EOF
         echoContent green "Protocol type: Tuic, address: ${currentHost}, port: ${tuicPort}, uuid: ${id}, password: ${id}, congestion-controller:${tuicAlgorithm}, alpn: h3, account Name:${email}_tuic\n"
 
         echoContent yellow " ---> v2rayN(Tuic+TLS)"
-        cat <<EOF >"/etc/v2ray-agent/tuic/conf/v2rayN.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/tuic/conf/v2rayN.json"
 {
     "relay": {
         "server": "${currentHost}:${tuicPort}",
@@ -4206,10 +4234,10 @@ EOF
 }
 EOF
         local v2rayNConf=
-        v2rayNConf="$(cat /etc/v2ray-agent/tuic/conf/v2rayN.json)"
+        v2rayNConf="$(cat ${V2RAY_AGENT_BASE}/tuic/conf/v2rayN.json)"
         echoContent green "${v2rayNConf}"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${email}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${email}"
   - name: "${email}_tuic"
     server: ${currentHost}
     type: tuic
@@ -4247,7 +4275,7 @@ showAccounts() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: account"
     local show
     # VLESS TCP
-    if echo "${currentInstallProtocolType}" | grep -q trojan; then
+    if [[ "${currentInstallProtocolType}" == *trojan* ]]; then
         echoContent skyBlue "===================== Trojan TCP TLS_Vision ======================\n"
         jq .inbounds[0].settings.clients ${configPath}02_trojan_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -4256,7 +4284,7 @@ showAccounts() {
             defaultBase64Code trojanTCPXTLS "${email}" "$(echo "${user}" | jq -r .password)"
         done
 
-    elif echo ${currentInstallProtocolType} | grep -q 0; then
+    elif [[ "${currentInstallProtocolType}" == *,0,* ]]; then
         show=1
         echoContent skyBlue "============================= VLESS TCP TLS_Vision ==============================\n"
         jq .inbounds[0].settings.clients ${configPath}02_VLESS_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -4270,7 +4298,7 @@ showAccounts() {
     fi
 
     # VLESS WS
-    if echo ${currentInstallProtocolType} | grep -q 1; then
+    if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
         echoContent skyBlue "\n================================ VLESS WS TLS CDN ================================\n"
 
         jq .inbounds[0].settings.clients ${configPath}03_VLESS_WS_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -4292,7 +4320,7 @@ showAccounts() {
     fi
 
     #VLESS grpc
-    if echo ${currentInstallProtocolType} | grep -q 5; then
+    if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
         echoContent skyBlue "\n=============================== VLESS gRPC TLS CDN ===============================\n"
         jq .inbounds[0].settings.clients ${configPath}06_VLESS_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
 
@@ -4313,7 +4341,7 @@ showAccounts() {
     fi
 
     # VMess WS
-    if echo ${currentInstallProtocolType} | grep -q 3; then
+    if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
         echoContent skyBlue "\n================================ VMess WS TLS CDN ================================\n"
         local path="${currentPath}vws"
         if [[ ${coreInstallType} == "1" ]]; then
@@ -4336,7 +4364,7 @@ showAccounts() {
     fi
 
     #trojantcp
-    if echo ${currentInstallProtocolType} | grep -q 4; then
+    if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
         echoContent skyBlue "\n==================================  Trojan TLS  ==================================\n"
         jq .inbounds[0].settings.clients ${configPath}04_trojan_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -4347,7 +4375,7 @@ showAccounts() {
         done
     fi
 
-    if echo ${currentInstallProtocolType} | grep -q 2; then
+    if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
         echoContent skyBlue "\n================================  Trojan gRPC TLS  ================================\n"
         jq .inbounds[0].settings.clients ${configPath}04_trojan_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -4365,7 +4393,7 @@ showAccounts() {
 
         done
     fi
-    if echo ${currentInstallProtocolType} | grep -q 6; then
+    if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
         echoContent skyBlue "\n================================  Hysteria TLS  ================================\n"
         echoContent red "\n --->Hysteria speed depends on the local network environment. If it is used by QoS, the experience will be very poor. IDC may also consider it an attack, please use it with caution"
 
@@ -4395,7 +4423,7 @@ showAccounts() {
     fi
 
     # VLESS reality vision
-    if echo ${currentInstallProtocolType} | grep -q 7; then
+    if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
         show=1
         echoContent skyBlue "============================= VLESS reality_vision  ==============================\n"
         jq .inbounds[0].settings.clients ${configPath}07_VLESS_vision_reality_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -4409,7 +4437,7 @@ showAccounts() {
     fi
 
     # VLESS reality
-    if echo ${currentInstallProtocolType} | grep -q 8; then
+    if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
         show=1
         echoContent skyBlue "============================== VLESS reality_gRPC  ===============================\n"
         jq .inbounds[0].settings.clients ${configPath}08_VLESS_reality_fallback_grpc_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -4422,7 +4450,7 @@ showAccounts() {
         done
     fi
     #tuic
-    if echo ${currentInstallProtocolType} | grep -q 9; then
+    if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
         echoContent skyBlue "\n================================  Tuic TLS  ================================\n"
         echoContent yellow "\n --->Tuic will be warmer and may have a smoother user experience than Hysteria."
 
@@ -4478,14 +4506,14 @@ checkNginx302() {
 # Backup and restore nginx files
 backupNginxConfig() {
     if [[ "$1" == "backup" ]]; then
-        cp ${nginxConfigPath}alone.conf /etc/v2ray-agent/alone_backup.conf
+        cp ${nginxConfigPath}alone.conf ${V2RAY_AGENT_BASE}/alone_backup.conf
         echoContent green " ---> nginx configuration file backup successful"
     fi
 
-    if [[ "$1" == "restoreBackup" ]] && [[ -f "/etc/v2ray-agent/alone_backup.conf" ]]; then
-        cp /etc/v2ray-agent/alone_backup.conf ${nginxConfigPath}alone.conf
+    if [[ "$1" == "restoreBackup" ]] && [[ -f "${V2RAY_AGENT_BASE}/alone_backup.conf" ]]; then
+        cp ${V2RAY_AGENT_BASE}/alone_backup.conf ${nginxConfigPath}alone.conf
         echoContent green " ---> nginx configuration file restoration backup successful"
-        rm /etc/v2ray-agent/alone_backup.conf
+        rm ${V2RAY_AGENT_BASE}/alone_backup.conf
     fi
 
 }
@@ -4513,7 +4541,7 @@ addNginx302() {
 updateNginxBlog() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: Change disguise site"
 
-    if ! echo "${currentInstallProtocolType}" | grep -q "0" || [[ -z "${coreInstallType}" ]]; then
+    if [[ "${currentInstallProtocolType}" != *,0,* ]] || [[ -z "${coreInstallType}" ]]; then
         echoContent red "\n ---> Due to environmental dependencies, please install Xray-core's VLESS_TCP_TLS_Vision first"
         exit 0
     fi
@@ -4743,14 +4771,14 @@ unInstall() {
     # rm -rf /root/.acme.sh
 
     #rm -rf /tmp/v2ray-agent-tls/*
-    # if [[ -d "/etc/v2ray-agent/tls" ]] && [[ -n $(find /etc/v2ray-agent/tls/ -name "*.key") ]] && [[ -n $(find /etc/v2ray-agent/tls/ -name "*.crt") ]]; then
-    # mv /etc/v2ray-agent/tls /tmp/v2ray-agent-tls
+    # if [[ -d "${V2RAY_AGENT_BASE}/tls" ]] && [[ -n $(find ${V2RAY_AGENT_BASE}/tls/ -name "*.key") ]] && [[ -n $(find ${V2RAY_AGENT_BASE}/tls/ -name "*.crt") ]]; then
+    # mv ${V2RAY_AGENT_BASE}/tls /tmp/v2ray-agent-tls
     # if [[ -n $(find /tmp/v2ray-agent-tls -name '*.key') ]]; then
     # echoContent yellow " ---> Backup certificate successful, please save it. [/tmp/v2ray-agent-tls]"
     #fi
     #fi
 
-    rm -rf /etc/v2ray-agent
+    rm -rf ${V2RAY_AGENT_BASE}
     rm -rf ${nginxConfigPath}alone.conf
 
     if [[ -d "${nginxStaticPath}" && -f "${nginxStaticPath}/check" ]]; then
@@ -4857,7 +4885,7 @@ customUserEmail() {
     else
         local defaultConfig=${frontingType}
 
-        if echo "${currentInstallProtocolType}" | grep -q "7" && [[ -z "${frontingType}" ]]; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]] && [[ -z "${frontingType}" ]]; then
             defaultConfig="07_VLESS_vision_reality_inbounds"
         fi
 
@@ -4907,7 +4935,7 @@ addUserXray() {
         fi
 
         # VLESS TCP
-        if echo "${currentInstallProtocolType}" | grep -q "0"; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             local clients=
             clients=$(initXrayClients 0 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}${frontingType}.json)
@@ -4915,7 +4943,7 @@ addUserXray() {
         fi
 
         # VLESS WS
-        if echo "${currentInstallProtocolType}" | grep -q "1"; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             local clients=
             clients=$(initXrayClients 1 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}03_VLESS_WS_inbounds.json)
@@ -4923,14 +4951,14 @@ addUserXray() {
         fi
 
         # trojan grpc
-        if echo "${currentInstallProtocolType}" | grep -q "2"; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             local clients=
             clients=$(initXrayClients 2 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}04_trojan_gRPC_inbounds.json)
             echo "${clients}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
         fi
         # VMess WS
-        if echo "${currentInstallProtocolType}" | grep -q "3"; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local clients=
             clients=$(initXrayClients 3 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}05_VMess_WS_inbounds.json)
@@ -4938,7 +4966,7 @@ addUserXray() {
         fi
 
         # trojan tcp
-        if echo "${currentInstallProtocolType}" | grep -q "4"; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             local clients=
             clients=$(initXrayClients 4 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}04_trojan_TCP_inbounds.json)
@@ -4946,7 +4974,7 @@ addUserXray() {
         fi
 
         # vless grpc
-        if echo "${currentInstallProtocolType}" | grep -q "5"; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             local clients=
             clients=$(initXrayClients 5 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}06_VLESS_gRPC_inbounds.json)
@@ -4954,7 +4982,7 @@ addUserXray() {
         fi
 
         # vless reality vision
-        if echo "${currentInstallProtocolType}" | grep -q "7"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             local clients=
             clients=$(initXrayClients 7 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}07_VLESS_vision_reality_inbounds.json)
@@ -4962,7 +4990,7 @@ addUserXray() {
         fi
 
         # vless reality grpc
-        if echo "${currentInstallProtocolType}" | grep -q "8"; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             local clients=
             clients=$(initXrayClients 8 "${uuid}" "${email}")
             clients=$(jq -r ".inbounds[0].settings.clients = ${clients}" ${configPath}08_VLESS_reality_fallback_grpc_inbounds.json)
@@ -4970,7 +4998,7 @@ addUserXray() {
         fi
 
         # hysteria
-        if echo "${currentInstallProtocolType}" | grep -q "6"; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             local clients=
             clients=$(initXrayClients 6 "${uuid}" "${email}")
 
@@ -4978,7 +5006,7 @@ addUserXray() {
             echo "${clients}" | jq . >${hysteriaConfigPath}config.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 9; then
+        if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             local tuicResult
 
             tuicResult=$(jq -r ".users.\"${uuid}\" += \"${uuid}\"" "${tuicConfigPath}config.json")
@@ -5029,7 +5057,7 @@ addUser() {
             users="{\"id\":\"${uuid}\",\"email\":\"${email}\",\"alterId\":0}"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 0; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             local vlessUsers="${users//\,\"alterId\":0/}"
             vlessUsers="${users//${email}/${email}_VLESS_TCP}"
             local vlessTcpResult
@@ -5037,7 +5065,7 @@ addUser() {
             echo "${vlessTcpResult}" | jq . >${configPath}${frontingType}.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q trojan; then
+        if [[ "${currentInstallProtocolType}" == *trojan* ]]; then
             local trojanXTLSUsers="${users//\,\"alterId\":0/}"
             trojanXTLSUsers="${trojanXTLSUsers//${email}/${email}_Trojan_TCP}"
             trojanXTLSUsers=${trojanXTLSUsers//"id"/"password"}
@@ -5047,7 +5075,7 @@ addUser() {
             echo "${trojanXTLSResult}" | jq . >${configPath}${frontingType}.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 1; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             local vlessUsers="${users//\,\"alterId\":0/}"
             vlessUsers="${vlessUsers//${email}/${email}_VLESS_TCP}"
             vlessUsers="${vlessUsers//\"flow\":\"xtls-rprx-vision\"\,/}"
@@ -5056,7 +5084,7 @@ addUser() {
             echo "${vlessWsResult}" | jq . >${configPath}03_VLESS_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 2; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             local trojangRPCUsers="${users//\"flow\":\"xtls-rprx-vision\"\,/}"
             trojangRPCUsers="${trojangRPCUsers//${email}/${email}_Trojan_gRPC}"
             trojangRPCUsers="${trojangRPCUsers//\,\"alterId\":0/}"
@@ -5067,7 +5095,7 @@ addUser() {
             echo "${trojangRPCResult}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 3; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local vmessUsers="${users//\"flow\":\"xtls-rprx-vision\"\,/}"
             vmessUsers="${vmessUsers//${email}/${email}_VMess_TCP}"
             local vmessWsResult
@@ -5075,7 +5103,7 @@ addUser() {
             echo "${vmessWsResult}" | jq . >${configPath}05_VMess_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 5; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             local vlessGRPCUsers="${users//\"flow\":\"xtls-rprx-vision\"\,/}"
             vlessGRPCUsers="${vlessGRPCUsers//\,\"alterId\":0/}"
             vlessGRPCUsers="${vlessGRPCUsers//${email}/${email}_VLESS_gRPC}"
@@ -5084,7 +5112,7 @@ addUser() {
             echo "${vlessGRPCResult}" | jq . >${configPath}06_VLESS_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 4; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             local trojanUsers="${users//\"flow\":\"xtls-rprx-vision\"\,/}"
             trojanUsers="${trojanUsers//id/password}"
             trojanUsers="${trojanUsers//\,\"alterId\":0/}"
@@ -5095,7 +5123,7 @@ addUser() {
             echo "${trojanTCPResult}" | jq . >${configPath}04_trojan_TCP_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 6; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             local hysteriaResult
             hysteriaResult=$(jq -r ".auth.config += [\"${uuid}\"]" ${hysteriaConfigPath}config.json)
             echo "${hysteriaResult}" | jq . >${hysteriaConfigPath}config.json
@@ -5110,7 +5138,7 @@ addUser() {
 # Remove user
 removeUser() {
     local uuid=
-    if echo ${currentInstallProtocolType} | grep -q 0 || echo ${currentInstallProtocolType} | grep -q trojan; then
+    if [[ "${currentInstallProtocolType}" == *,0,* ]] || [[ "${currentInstallProtocolType}" == *trojan* ]]; then
         jq -r -c .inbounds[0].settings.clients[].email ${configPath}${frontingType}.json | awk '{print NR""":"$0}'
         read -r -p "Please select the user number to delete [only supports single deletion]:" delUserIndex
         if [[ $(jq -r '.inbounds[0].settings.clients|length' ${configPath}${frontingType}.json) -lt ${delUserIndex} ]]; then
@@ -5137,54 +5165,54 @@ removeUser() {
     fi
 
     if [[ -n "${delUserIndex}" ]]; then
-        if echo ${currentInstallProtocolType} | grep -q 1; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             local vlessWSResult
             vlessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}03_VLESS_WS_inbounds.json)
             echo "${vlessWSResult}" | jq . >${configPath}03_VLESS_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 2; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             local trojangRPCUsers
             trojangRPCUsers=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}04_trojan_gRPC_inbounds.json)
             echo "${trojangRPCUsers}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 3; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local vmessWSResult
             vmessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}05_VMess_WS_inbounds.json)
             echo "${vmessWSResult}" | jq . >${configPath}05_VMess_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 5; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             local vlessGRPCResult
             vlessGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}06_VLESS_gRPC_inbounds.json)
             echo "${vlessGRPCResult}" | jq . >${configPath}06_VLESS_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 4; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             local trojanTCPResult
             trojanTCPResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}04_trojan_TCP_inbounds.json)
             echo "${trojanTCPResult}" | jq . >${configPath}04_trojan_TCP_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 6; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             local hysteriaResult
             hysteriaResult=$(jq -r 'del(.auth.config['${delUserIndex}'])' ${hysteriaConfigPath}config.json)
             echo "${hysteriaResult}" | jq . >${hysteriaConfigPath}config.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 7; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             local vlessRealityResult
             vlessRealityResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}07_VLESS_vision_reality_inbounds.json)
             echo "${vlessRealityResult}" | jq . >${configPath}07_VLESS_vision_reality_inbounds.json
         fi
-        if echo ${currentInstallProtocolType} | grep -q 8; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             local vlessRealityGRPCResult
             vlessRealityGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['${delUserIndex}'])' ${configPath}08_VLESS_reality_fallback_grpc_inbounds.json)
             echo "${vlessRealityGRPCResult}" | jq . >${configPath}08_VLESS_reality_fallback_grpc_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q 9; then
+        if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             local tuicResult
             tuicResult=$(jq -r "del(.users.\"${uuid}\")" "${tuicConfigPath}config.json")
             echo "${tuicResult}" | jq . >"${tuicConfigPath}config.json"
@@ -5196,16 +5224,16 @@ removeUser() {
 # update script
 updateV2RayAgent() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: Update v2ray-agent script"
-    rm -rf /etc/v2ray-agent/install.sh
+    rm -rf ${V2RAY_AGENT_BASE}/install.sh
     # if wget --help | grep -q show-progress; then
-    wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/ -N --no-check-certificate "https://raw.githubusercontent.com/mack-a/v2ray-agent/master/install.sh"
+    wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/ -N --no-check-certificate "https://raw.githubusercontent.com/mack-a/v2ray-agent/master/install.sh"
     #else
-    # wget -c -q -P /etc/v2ray-agent/ -N --no-check-certificate "https://raw.githubusercontent.com/mack-a/v2ray-agent/master/install.sh"
+    # wget -c -q -P ${V2RAY_AGENT_BASE}/ -N --no-check-certificate "https://raw.githubusercontent.com/mack-a/v2ray-agent/master/install.sh"
     #fi
 
-    sudo chmod 700 /etc/v2ray-agent/install.sh
+    sudo chmod 700 ${V2RAY_AGENT_BASE}/install.sh
     local version
-    version=$(grep 'Current version: v' "/etc/v2ray-agent/install.sh" | awk -F "[v]" '{print $2}' | tail -n +2 | head -n 1 | awk -F "[\"]" '{print $1}')
+    version=$(grep 'Current version: v' "${V2RAY_AGENT_BASE}/install.sh" | awk -F "[v]" '{print $2}' | tail -n +2 | head -n 1 | awk -F "[\"]" '{print $1}')
 
     echoContent green "\n ---> Update completed"
     echoContent yellow " ---> Please manually execute [vasma] to open the script"
@@ -5319,13 +5347,13 @@ EOF
         tail -f ${configPathLog}error.log
         ;;
     4)
-        if [[ ! -f "/etc/v2ray-agent/crontab_tls.log" ]]; then
-            touch /etc/v2ray-agent/crontab_tls.log
+        if [[ ! -f "${V2RAY_AGENT_BASE}/crontab_tls.log" ]]; then
+            touch ${V2RAY_AGENT_BASE}/crontab_tls.log
         fi
-        tail -n 100 /etc/v2ray-agent/crontab_tls.log
+        tail -n 100 ${V2RAY_AGENT_BASE}/crontab_tls.log
         ;;
     5)
-        tail -n 100 /etc/v2ray-agent/tls/acme.log
+        tail -n 100 ${V2RAY_AGENT_BASE}/tls/acme.log
         ;;
     6)
         echo >${configPathLog}access.log
@@ -5337,12 +5365,12 @@ EOF
 # Script shortcut
 aliasInstall() {
 
-    if [[ -f "$HOME/install.sh" ]] && [[ -d "/etc/v2ray-agent" ]] && grep <"$HOME/install.sh" -q "作者:mack-a"; then
-        mv "$HOME/install.sh" /etc/v2ray-agent/install.sh
+    if [[ -f "$HOME/install.sh" ]] && [[ -d "${V2RAY_AGENT_BASE}" ]] && grep <"$HOME/install.sh" -q "作者:mack-a"; then
+        mv "$HOME/install.sh" ${V2RAY_AGENT_BASE}/install.sh
         local vasmaType=
         if [[ -d "/usr/bin/" ]]; then
             if [[ ! -f "/usr/bin/vasma" ]]; then
-                ln -s /etc/v2ray-agent/install.sh /usr/bin/vasma
+                ln -s ${V2RAY_AGENT_BASE}/install.sh /usr/bin/vasma
                 chmod 700 /usr/bin/vasma
                 vasmaType=true
             fi
@@ -5350,7 +5378,7 @@ aliasInstall() {
             rm -rf "$HOME/install.sh"
         elif [[ -d "/usr/sbin" ]]; then
             if [[ ! -f "/usr/sbin/vasma" ]]; then
-                ln -s /etc/v2ray-agent/install.sh /usr/sbin/vasma
+                ln -s ${V2RAY_AGENT_BASE}/install.sh /usr/sbin/vasma
                 chmod 700 /usr/sbin/vasma
                 vasmaType=true
             fi
@@ -5806,7 +5834,7 @@ EOF
             echoContent yellow " ---> ${line} already exists, skip"
         else
             local matchedRuleValue
-            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
             routingRule=$(echo "${routingRule}" | jq -r --arg rule "${matchedRuleValue}" '.domain += [$rule]')
         fi
     done < <(echo "${domain}" | tr ',' '\n')
@@ -5961,7 +5989,7 @@ installSniffing() {
 warpRouting() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: WARP offload"
     echoContent red "=============================================================="
-    if [[ -z $(which warp-cli) ]]; then
+    if [[ -z $(command -v warp-cli 2>/dev/null) ]]; then
         echo
         read -r -p "WARP is not installed. Do you want to install it? [y/n]:" installCloudflareWarpStatus
         if [[ "${installCloudflareWarpStatus}" == "y" ]]; then
@@ -6057,17 +6085,17 @@ EOF
 
 # Read third-party warp configuration
 readConfigWarpReg() {
-    if [[ ! -f "/etc/v2ray-agent/warp/config" ]]; then
-        /etc/v2ray-agent/warp/warp-reg >/etc/v2ray-agent/warp/config
+    if [[ ! -f "${V2RAY_AGENT_BASE}/warp/config" ]]; then
+        ${V2RAY_AGENT_BASE}/warp/warp-reg >${V2RAY_AGENT_BASE}/warp/config
     fi
 
-    secretKeyWarpReg=$(grep <"/etc/v2ray-agent/warp/config" private_key | awk '{print $2}')
+    secretKeyWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" private_key | awk '{print $2}')
 
-    addressWarpReg=$(grep <"/etc/v2ray-agent/warp/config" v6 | awk '{print $2}')
+    addressWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" v6 | awk '{print $2}')
 
-    publicKeyWarpReg=$(grep <"/etc/v2ray-agent/warp/config" public_key | awk '{print $2}')
+    publicKeyWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" public_key | awk '{print $2}')
 
-    reservedWarpReg=$(grep <"/etc/v2ray-agent/warp/config" reserved | awk -F "[:]" '{print $2}')
+    reservedWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" reserved | awk -F "[:]" '{print $2}')
 
 }
 # warp offload-third-party IPv4
@@ -6075,7 +6103,7 @@ warpRoutingReg() {
     local type=$2
     echoContent skyBlue "\nProgress$1/${totalProgress}: WARP offload [third party]"
     echoContent red "================================================== ==============="
-    if [[ ! -f "/etc/v2ray-agent/warp/warp-reg" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/warp/warp-reg" ]]; then
         echo
         echoContent yellow "# Notes"
         echoContent yellow "# relies on third-party programs, please be aware of the risks"
@@ -6085,8 +6113,8 @@ warpRoutingReg() {
 
         if [[ "${installWarpRegStatus}" == "y" ]]; then
 
-            curl -sLo /etc/v2ray-agent/warp/warp-reg "https://github.com/badafans/warp-reg/releases/download/v1.0/${warpRegCoreCPUVendor}"
-            chmod 655 /etc/v2ray-agent/warp/warp-reg
+            curl -sLo ${V2RAY_AGENT_BASE}/warp/warp-reg "https://github.com/badafans/warp-reg/releases/download/v1.0/${warpRegCoreCPUVendor}"
+            chmod 655 ${V2RAY_AGENT_BASE}/warp/warp-reg
 
         else
             echoContent yellow " ---> Abort installation"
@@ -6184,11 +6212,11 @@ EOF
         unInstallOutbounds wireguard-out-"${type}"
         if [[ "${type}" == "IPv4" ]]; then
             if ! grep -q "wireguard-out-IPv6" <${configPath}10_ipv4_outbounds.json; then
-                rm -rf /etc/v2ray-agent/warp/config >/dev/null 2>&1
+                rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
             fi
         elif [[ "${type}" == "IPv6" ]]; then
             if ! grep -q "wireguard-out-IPv4" <${configPath}10_ipv4_outbounds.json; then
-                rm -rf /etc/v2ray-agent/warp/config >/dev/null 2>&1
+                rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
             fi
         fi
 
@@ -6477,7 +6505,7 @@ EOF
         domains=[]
         while read -r line; do
             local matchedRuleValue
-            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
             domains=$(echo "${domains}" | jq -r --arg rule "${matchedRuleValue}" '. += [$rule]')
         done < <(echo "${domainList}" | tr ',' '\n')
 
@@ -6645,7 +6673,7 @@ setUnlockSNI() {
             local hosts={}
             while read -r domain; do
                 local matchedRuleValue
-                matchedRuleValue=$(getDLCMatchedRuleValue "${domain}" "/etc/v2ray-agent/xray")
+                matchedRuleValue=$(getDLCMatchedRuleValue "${domain}" "${V2RAY_AGENT_BASE}/xray")
                 hosts=$(echo "${hosts}" | jq -r --arg key "${matchedRuleValue}" --arg value "${setSNIP}" '. + {($key):$value}')
             done < <(echo "${domainList}" | tr ',' '\n')
             cat <<EOF >${configPath}11_dns.json
@@ -6687,7 +6715,7 @@ setUnlockDNS() {
             local domains=[]
             while read -r line; do
                 local matchedRuleValue
-                matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+                matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
                 domains=$(echo "${domains}" | jq -r --arg rule "${matchedRuleValue}" '. += [$rule]')
             done < <(echo "${domainList}" | tr ',' '\n')
 
@@ -7010,7 +7038,7 @@ xrayCoreInstall() {
 
 #HysteriaInstallation
 hysteriaCoreInstall() {
-    if ! echo "${currentInstallProtocolType}" | grep -q "0" || [[ -z "${coreInstallType}" ]]; then
+    if [[ "${currentInstallProtocolType}" != *,0,* ]] || [[ -z "${coreInstallType}" ]]; then
         echoContent red "\n ---> Due to environmental dependencies, if you install hysteria, please install Xray-core's VLESS_TCP_TLS_Vision first"
         exit 0
     fi
@@ -7030,7 +7058,7 @@ unInstallHysteriaCore() {
     fi
     deleteHysteriaPortHoppingRules
     handleHysteria stop
-    rm -rf /etc/v2ray-agent/hysteria/*
+    rm -rf ${V2RAY_AGENT_BASE}/hysteria/*
     rm ${configPath}02_socks_inbounds_hysteria.json
     rm -rf /etc/systemd/system/hysteria.service
     echoContent green " ---> Uninstall completed"
@@ -7043,7 +7071,7 @@ unInstallTuicCore() {
         exit 0
     fi
     handleTuic stop
-    rm -rf /etc/v2ray-agent/tuic/*
+    rm -rf ${V2RAY_AGENT_BASE}/tuic/*
     rm -rf /etc/systemd/system/tuic.service
     echoContent green " ---> Uninstall completed"
 }
@@ -7058,8 +7086,8 @@ unInstallXrayCoreReality() {
     echoContent yellow "# Only delete VLESS Reality related configurations, other content will not be deleted."
     echoContent yellow "# If you need to uninstall other content, please uninstall the script function"
     handleXray stop
-    rm /etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json
-    rm /etc/v2ray-agent/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json
+    rm ${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json
+    rm ${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_reality_fallback_grpc_inbounds.json
     echoContent green " ---> Uninstall completed"
 }
 
@@ -7084,8 +7112,8 @@ cronFunction() {
         renewalTLS
         exit 0
     elif [[ "${cronName}" == "UpdateGeo" ]]; then
-        updateGeoSite >>/etc/v2ray-agent/crontab_updateGeoSite.log
-        echoContent green " ---> geo update date: $(date "+%F %H:%M:%S")" >>/etc/v2ray-agent/crontab_updateGeoSite.log
+        updateGeoSite >>${V2RAY_AGENT_BASE}/crontab_updateGeoSite.log
+        echoContent green " ---> geo update date: $(date "+%F %H:%M:%S")" >>${V2RAY_AGENT_BASE}/crontab_updateGeoSite.log
         exit 0
     fi
 }
@@ -7132,9 +7160,9 @@ addSubscribeMenu() {
     if [[ "${addSubscribeStatus}" == "1" ]]; then
         addOtherSubscribe
     elif [[ "${addSubscribeStatus}" == "2" ]]; then
-        rm -rf /etc/v2ray-agent/subscribe_remote/clashMeta/*
-        rm -rf /etc/v2ray-agent/subscribe_remote/default/*
-        echo >/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_remote/default/*
+        echo >${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl
         echoContent green " ---> Other machine subscriptions were deleted successfully"
         subscribe
     fi
@@ -7151,19 +7179,19 @@ addOtherSubscribe() {
     elif ! echo "${remoteSubscribeUrl}" | grep -q ":"; then
         echoContent red " ---> Rule is illegal"
     else
-        echo "${remoteSubscribeUrl}" >>/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl
+        echo "${remoteSubscribeUrl}" >>${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl
         local remoteUrl=
         remoteUrl=$(echo "${remoteSubscribeUrl}" | awk -F "[:]" '{print $1":"$2}')
 
         local serverAlias=
         serverAlias=$(echo "${remoteSubscribeUrl}" | awk -F "[:]" '{print $3}')
 
-        if [[ -n $(ls /etc/v2ray-agent/subscribe/clashMeta/) || -n $(ls /etc/v2ray-agent/subscribe/default/) ]]; then
-            find /etc/v2ray-agent/subscribe_local/default/* | while read -r email; do
+        if [[ -n $(ls ${V2RAY_AGENT_BASE}/subscribe/clashMeta/) || -n $(ls ${V2RAY_AGENT_BASE}/subscribe/default/) ]]; then
+            find ${V2RAY_AGENT_BASE}/subscribe_local/default/* | while read -r email; do
                 email=$(echo "${email}" | awk -F "[d][e][f][a][u][l][t][/]" '{print $2}')
 
                 local emailMd5=
-                emailMd5=$(echo -n "${email}$(cat "/etc/v2ray-agent/subscribe_local/subscribeSalt")"$'\n' | md5sum | awk '{print $1}')
+                emailMd5=$(echo -n "${email}$(cat "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt")"$'\n' | md5sum | awk '{print $1}')
 
                 local clashMetaProxies=
                 clashMetaProxies=$(curl -s -4 "https://${remoteUrl}/s/clashMeta/${emailMd5}" | sed '/proxies:/d' | sed "s/${email}/${email}_${serverAlias}/g")
@@ -7172,8 +7200,8 @@ addOtherSubscribe() {
                 default=$(curl -s -4 "https://${remoteUrl}/s/default/${emailMd5}" | base64 -d | sed "s/${email}/${email}_${serverAlias}/g")
 
                 if echo "${default}" | grep -q "${email}"; then
-                    echo "${default}" >>"/etc/v2ray-agent/subscribe/default/${emailMd5}"
-                    echo "${default}" >>"/etc/v2ray-agent/subscribe_remote/default/${email}"
+                    echo "${default}" >>"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
+                    echo "${default}" >>"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}"
 
                     echoContent green " ---> Universal subscription ${email} added successfully"
                 else
@@ -7181,8 +7209,8 @@ addOtherSubscribe() {
                 fi
 
                 if echo "${clashMetaProxies}" | grep -q "${email}"; then
-                    echo "${clashMetaProxies}" >>"/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
-                    echo "${clashMetaProxies}" >>"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}"
+                    echo "${clashMetaProxies}" >>"${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
+                    echo "${clashMetaProxies}" >>"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}"
 
                     echoContent green " ---> clashMeta subscription ${email} added successfully"
                 else
@@ -7198,7 +7226,7 @@ addOtherSubscribe() {
 clashMetaConfig() {
     local url=$1
     local id=$2
-    cat <<EOF >"/etc/v2ray-agent/subscribe/clashMetaProfiles/${id}"
+    cat <<EOF >"${V2RAY_AGENT_BASE}/subscribe/clashMetaProfiles/${id}"
 mixed-port: 7890
 unified-delay: false
 geodata-mode: true
@@ -7603,7 +7631,7 @@ initRandomSalt() {
 subscribe() {
     readInstallProtocolType
 
-    if echo "${currentInstallProtocolType}" | grep -q 0 && [[ -n "${configPath}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,0,* ]] && [[ -n "${configPath}" ]]; then
 
         echoContent skyBlue "-------------------------Remarks--------------------- ----------"
         echoContent yellow "# Viewing subscriptions will regenerate local account subscriptions"
@@ -7611,10 +7639,10 @@ subscribe() {
         echoContent red "# You need to manually enter the md5 encrypted salt value. If you don't know, just use random"
         echoContent yellow "# Does not affect the content of added remote subscriptions\n"
 
-        if [[ -f "/etc/v2ray-agent/subscribe_local/subscribeSalt" && -n $(cat "/etc/v2ray-agent/subscribe_local/subscribeSalt") ]]; then
+        if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt" && -n $(cat "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt") ]]; then
             read -r -p "Read the Salt set by the last installation. Do you want to use the Salt generated last time? [y/n]:" historySaltStatus
             if [[ "${historySaltStatus}" == "y" ]]; then
-                subscribeSalt=$(cat /etc/v2ray-agent/subscribe_local/subscribeSalt)
+                subscribeSalt=$(cat ${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt)
             else
                 read -r -p "Please enter the salt value, [Enter] use random:" subscribeSalt
             fi
@@ -7627,37 +7655,37 @@ subscribe() {
         fi
         echoContent yellow "\n ---> Salt: ${subscribeSalt}"
 
-        echo "${subscribeSalt}" >/etc/v2ray-agent/subscribe_local/subscribeSalt
+        echo "${subscribeSalt}" >${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt
 
-        rm -rf /etc/v2ray-agent/subscribe/default/*
-        rm -rf /etc/v2ray-agent/subscribe/clashMeta/*
-        rm -rf /etc/v2ray-agent/subscribe_local/default/*
-        rm -rf /etc/v2ray-agent/subscribe_local/clashMeta/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe/default/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe/clashMeta/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/default/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/*
         showAccounts >/dev/null
 
-        if [[ -n $(ls /etc/v2ray-agent/subscribe_local/default/) ]]; then
-            find /etc/v2ray-agent/subscribe_local/default/* | while read -r email; do
+        if [[ -n $(ls ${V2RAY_AGENT_BASE}/subscribe_local/default/) ]]; then
+            find ${V2RAY_AGENT_BASE}/subscribe_local/default/* | while read -r email; do
                 email=$(echo "${email}" | awk -F "[d][e][f][a][u][l][t][/]" '{print $2}')
                 # md5 encryption
                 local emailMd5=
                 emailMd5=$(echo -n "${email}${subscribeSalt}"$'\n' | md5sum | awk '{print $1}')
 
-                cat "/etc/v2ray-agent/subscribe_local/default/${email}" >>"/etc/v2ray-agent/subscribe/default/${emailMd5}"
+                cat "${V2RAY_AGENT_BASE}/subscribe_local/default/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
 
-                if [[ -f "/etc/v2ray-agent/subscribe_remote/default/${email}" ]]; then
-                    echo >"/etc/v2ray-agent/subscribe_remote/default/${email}_tmp"
+                if [[ -f "${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}" ]]; then
+                    echo >"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}_tmp"
                     while read -r remoteUrl; do
                         updateRemoteSubscribe "${emailMd5}" "${email}" "${remoteUrl}" "default"
-                    done < <(grep "VLESS_TCP/TLS_Vision" <"/etc/v2ray-agent/subscribe_remote/default/${email}" | awk -F "@" '{print $2}' | awk -F "?" '{print $1}')
+                    done < <(grep "VLESS_TCP/TLS_Vision" <"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}" | awk -F "@" '{print $2}' | awk -F "?" '{print $1}')
 
-                    echo >"/etc/v2ray-agent/subscribe_remote/default/${email}"
-                    cat "/etc/v2ray-agent/subscribe_remote/default/${email}_tmp" >"/etc/v2ray-agent/subscribe_remote/default/${email}"
-                    cat "/etc/v2ray-agent/subscribe_remote/default/${email}" >>"/etc/v2ray-agent/subscribe/default/${emailMd5}"
+                    echo >"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}"
+                    cat "${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}_tmp" >"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}"
+                    cat "${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
                 fi
 
                 local base64Result
-                base64Result=$(base64 -w 0 "/etc/v2ray-agent/subscribe/default/${emailMd5}")
-                echo "${base64Result}" >"/etc/v2ray-agent/subscribe/default/${emailMd5}"
+                base64Result=$(base64 -w 0 "${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}")
+                echo "${base64Result}" >"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
 
                 echoContent yellow "--------------------------------------------------------------"
                 local currentDomain=${currentHost}
@@ -7672,21 +7700,21 @@ subscribe() {
                 echo "https://${currentDomain}/s/default/${emailMd5}" | qrencode -s 10 -m 1 -t UTF8
 
                 #clashMeta
-                if [[ -f "/etc/v2ray-agent/subscribe_local/clashMeta/${email}" ]]; then
+                if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${email}" ]]; then
 
-                    cat "/etc/v2ray-agent/subscribe_local/clashMeta/${email}" >>"/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
+                    cat "${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
 
-                    if [[ -f "/etc/v2ray-agent/subscribe_remote/clashMeta/${email}" ]]; then
-                        echo >"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}_tmp"
+                    if [[ -f "${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}" ]]; then
+                        echo >"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}_tmp"
                         while read -r remoteUrl; do
                             updateRemoteSubscribe "${emailMd5}" "${email}" "${remoteUrl}" "ClashMeta"
-                        done < <(grep -A3 "VLESS_TCP/TLS_Vision" <"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}" | awk '/server:|port:/ {print $2}' | paste -d ':' - -)
-                        echo >"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}"
-                        cat "/etc/v2ray-agent/subscribe_remote/clashMeta/${email}_tmp" >"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}"
-                        cat "/etc/v2ray-agent/subscribe_remote/clashMeta/${email}" >>"/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
+                        done < <(grep -A3 "VLESS_TCP/TLS_Vision" <"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}" | awk '/server:|port:/ {print $2}' | paste -d ':' - -)
+                        echo >"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}"
+                        cat "${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}_tmp" >"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}"
+                        cat "${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
                     fi
 
-                    sed -i '1i\proxies:' "/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
+                    sed -i '1i\proxies:' "${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
 
                     local clashProxyUrl="https://${currentDomain}/s/clashMeta/${emailMd5}"
                     clashMetaConfig "${clashProxyUrl}" "${emailMd5}"
@@ -7713,13 +7741,13 @@ updateRemoteSubscribe() {
     local remoteDomain=
     remoteDomain=$(echo "${remoteUrl}" | awk -F ":" '{print $1}')
     local serverAlias=
-    serverAlias=$(grep "${remoteDomain}" <"/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" | awk -F ":" '{print $3}')
+    serverAlias=$(grep "${remoteDomain}" <"${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" | awk -F ":" '{print $3}')
 
     if [[ "${type}" == "ClashMeta" ]]; then
         local clashMetaProxies=
         clashMetaProxies=$(curl -s -4 "https://${remoteUrl}/s/clashMeta/${emailMD5}" | sed '/proxies:/d' | sed "s/${email}/${email}_${serverAlias}/g")
         if echo "${clashMetaProxies}" | grep -q "${email}"; then
-            echo "${clashMetaProxies}" >>"/etc/v2ray-agent/subscribe_remote/clashMeta/${email}_tmp"
+            echo "${clashMetaProxies}" >>"${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta/${email}_tmp"
 
             echoContent green " ---> clashMeta subscription ${remoteDomain}:${email} updated successfully"
         else
@@ -7729,7 +7757,7 @@ updateRemoteSubscribe() {
         local default=
         default=$(curl -s -4 "https://${remoteUrl}/s/default/${emailMD5}" | base64 -d | sed "s/${email}/${email}_${serverAlias}/g")
         if echo "${default}" | grep -q "${email}"; then
-            echo "${default}" >>"/etc/v2ray-agent/subscribe_remote/default/${email}_tmp"
+            echo "${default}" >>"${V2RAY_AGENT_BASE}/subscribe_remote/default/${email}_tmp"
 
             echoContent green " ---> Universal subscription ${remoteDomain}:${email} updated successfully"
         else
@@ -7792,7 +7820,7 @@ initRealityKey() {
         fi
     fi
     if [[ -z "${realityPrivateKey}" ]]; then
-        realityX25519Key=$(/etc/v2ray-agent/xray/xray x25519)
+        realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519)
         realityPrivateKey=$(echo "${realityX25519Key}" | head -1 | awk '{print $3}')
         realityPublicKey=$(echo "${realityX25519Key}" | tail -n 1 | awk '{print $3}')
     fi
@@ -8034,7 +8062,7 @@ manageTuic() {
 # hysteria version management
 hysteriaVersionManageMenu() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: Hysteria version management"
-    if [[ ! -d "/etc/v2ray-agent/hysteria/" ]]; then
+    if [[ ! -d "${V2RAY_AGENT_BASE}/hysteria/" ]]; then
         echoContent red " ---> The installation directory is not detected, please execute the script to install the content"
         menu
         exit 0
@@ -8063,7 +8091,7 @@ hysteriaVersionManageMenu() {
 # Tuic version management
 tuicVersionManageMenu() {
     echoContent skyBlue "\nProgress$1/${totalProgress}: Tuic version management"
-    if [[ ! -d "/etc/v2ray-agent/tuic/" ]]; then
+    if [[ ! -d "${V2RAY_AGENT_BASE}/tuic/" ]]; then
         echoContent red " ---> The installation directory is not detected, please execute the script to install the content"
         menu
         exit 0
@@ -8111,9 +8139,9 @@ menu() {
     fi
 
     echoContent yellow "2.Install in any combination"
-    if echo ${currentInstallProtocolType} | grep -q trojan; then
+    if [[ "${currentInstallProtocolType}" == *trojan* ]]; then
         echoContent yellow "3.Switch VLESS[XTLS]"
-    elif echo ${currentInstallProtocolType} | grep -q 0; then
+    elif [[ "${currentInstallProtocolType}" == *,0,* ]]; then
         echoContent yellow "3.Switch Trojan[XTLS]"
     fi
 

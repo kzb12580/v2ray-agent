@@ -4,6 +4,12 @@
 # 检查系统
 export LANG=en_US.UTF-8
 
+# DNS resolver可配置化：通过环境变量RESOLVER自定义，默认1.1.1.1
+DNS_RESOLVER="${RESOLVER:-1.1.1.1}"
+
+# 服务安装根路径（提取为变量，方便未来迁移）
+V2RAY_AGENT_BASE="/etc/v2ray-agent"
+
 # 修复退格键在部分终端显示异常字符的问题
 if [ -t 0 ]; then
     stty erase "$(printf '\177')" 2>/dev/null || stty erase "$(printf '\010')" 2>/dev/null
@@ -41,6 +47,11 @@ echoContent() {
 # 生成随机Reality short_id (8字节hex)
 generateRandomShortId() {
     openssl rand -hex 8 2>/dev/null || head -c 8 /dev/urandom | xxd -p | tr -d '\n'
+}
+
+# 生成随机密码（16字节hex，32字符）
+generateRandomPassword() {
+    openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | xxd -p | tr -d '\n'
 }
 
 # 检查SELinux状态
@@ -401,13 +412,13 @@ readInstallType() {
     singBoxConfigPath=
 
     # 1.检测安装目录
-    if [[ -d "/etc/v2ray-agent" ]]; then
-        if [[ -f "/etc/v2ray-agent/xray/xray" ]]; then
+    if [[ -d "${V2RAY_AGENT_BASE}" ]]; then
+        if [[ -f "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
             # 检测xray-core
-            if [[ -d "/etc/v2ray-agent/xray/conf" ]] && [[ -f "/etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json" || -f "/etc/v2ray-agent/xray/conf/02_trojan_TCP_inbounds.json" || -f "/etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json" || -f "/etc/v2ray-agent/xray/conf/12_VLESS_XHTTP_inbounds.json" ]]; then
+            if [[ -d "${V2RAY_AGENT_BASE}/xray/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/02_trojan_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json" ]]; then
                 # xray-core
-                configPath=/etc/v2ray-agent/xray/conf/
-                ctlPath=/etc/v2ray-agent/xray/xray
+                configPath=${V2RAY_AGENT_BASE}/xray/conf/
+                ctlPath=${V2RAY_AGENT_BASE}/xray/xray
                 coreInstallType=1
 
                 if [[ -f "${configPath}07_VLESS_vision_reality_inbounds.json" ]]; then
@@ -416,16 +427,16 @@ readInstallType() {
                 if [[ -f "${configPath}12_VLESS_XHTTP_inbounds.json" ]]; then
                     realityStatus=12
                 fi
-                if [[ -f "/etc/v2ray-agent/sing-box/sing-box" ]] && [[ -f "/etc/v2ray-agent/sing-box/conf/config/06_hysteria2_inbounds.json" || -f "/etc/v2ray-agent/sing-box/conf/config/09_tuic_inbounds.json" || -f "/etc/v2ray-agent/sing-box/conf/config/20_socks5_inbounds.json" ]]; then
-                    singBoxConfigPath=/etc/v2ray-agent/sing-box/conf/config/
+                if [[ -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" ]] && [[ -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/20_socks5_inbounds.json" ]]; then
+                    singBoxConfigPath=${V2RAY_AGENT_BASE}/sing-box/conf/config/
                 fi
             fi
-        elif [[ -f "/etc/v2ray-agent/sing-box/sing-box" && -f "/etc/v2ray-agent/sing-box/conf/config.json" ]]; then
+        elif [[ -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" && -f "${V2RAY_AGENT_BASE}/sing-box/conf/config.json" ]]; then
             # 检测sing-box
-            ctlPath=/etc/v2ray-agent/sing-box/sing-box
+            ctlPath=${V2RAY_AGENT_BASE}/sing-box/sing-box
             coreInstallType=2
-            configPath=/etc/v2ray-agent/sing-box/conf/config/
-            singBoxConfigPath=/etc/v2ray-agent/sing-box/conf/config/
+            configPath=${V2RAY_AGENT_BASE}/sing-box/conf/config/
+            singBoxConfigPath=${V2RAY_AGENT_BASE}/sing-box/conf/config/
         fi
     fi
 }
@@ -627,9 +638,9 @@ checkBTPanel() {
                     checkBTPanel
                 else
                     domain=${btDomain}
-                    if [[ ! -f "/etc/v2ray-agent/tls/${btDomain}.crt" && ! -f "/etc/v2ray-agent/tls/${btDomain}.key" ]]; then
-                        ln -s "/www/server/panel/vhost/cert/${btDomain}/fullchain.pem" "/etc/v2ray-agent/tls/${btDomain}.crt"
-                        ln -s "/www/server/panel/vhost/cert/${btDomain}/privkey.pem" "/etc/v2ray-agent/tls/${btDomain}.key"
+                    if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt" && ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.key" ]]; then
+                        ln -s "/www/server/panel/vhost/cert/${btDomain}/fullchain.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt"
+                        ln -s "/www/server/panel/vhost/cert/${btDomain}/privkey.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.key"
                     fi
 
                     nginxStaticPath="/www/wwwroot/${btDomain}/html/"
@@ -670,9 +681,9 @@ check1Panel() {
                     check1Panel
                 else
                     domain=${btDomain}
-                    if [[ ! -f "/etc/v2ray-agent/tls/${btDomain}.crt" && ! -f "/etc/v2ray-agent/tls/${btDomain}.key" ]]; then
-                        ln -s "/opt/1panel/apps/openresty/openresty/www/sites/${btDomain}/ssl/fullchain.pem" "/etc/v2ray-agent/tls/${btDomain}.crt"
-                        ln -s "/opt/1panel/apps/openresty/openresty/www/sites/${btDomain}/ssl/privkey.pem" "/etc/v2ray-agent/tls/${btDomain}.key"
+                    if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt" && ! -f "${V2RAY_AGENT_BASE}/tls/${btDomain}.key" ]]; then
+                        ln -s "/opt/1panel/apps/openresty/openresty/www/sites/${btDomain}/ssl/fullchain.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.crt"
+                        ln -s "/opt/1panel/apps/openresty/openresty/www/sites/${btDomain}/ssl/privkey.pem" "${V2RAY_AGENT_BASE}/tls/${btDomain}.key"
                     fi
 
                     nginxStaticPath="/opt/1panel/apps/openresty/openresty/www/sites/${btDomain}/index/"
@@ -723,9 +734,13 @@ allowPort() {
         fi
     elif dpkg -l | grep -q "^[[:space:]]*ii[[:space:]]\+netfilter-persistent" && systemctl status netfilter-persistent 2>/dev/null | grep -q "active (exited)"; then
         local updateFirewalldStatus=
-        if ! iptables -L | grep -q "$1/${type}(mack-a)"; then
+        if ! iptables -L | grep -q "$1/${type}(va)"; then
             updateFirewalldStatus=true
-            iptables -I INPUT -p "${type}" --dport "$1" -m comment --comment "allow $1/${type}(mack-a)" -j ACCEPT
+            # 首次操作前备份iptables规则
+            if [[ ! -f "${V2RAY_AGENT_BASE}/backup_iptables_rules.bak" ]]; then
+                iptables-save >"${V2RAY_AGENT_BASE}/backup_iptables_rules.bak" 2>/dev/null
+            fi
+            iptables -I INPUT -p "${type}" --dport "$1" -m comment --comment "allow $1/${type}(va)" -j ACCEPT
         fi
 
         if echo "${updateFirewalldStatus}" | grep -q "true"; then
@@ -803,12 +818,12 @@ readLastInstallationConfig() {
 unInstallSingBox() {
     local type=$1
     if [[ -n "${singBoxConfigPath}" ]]; then
-        if grep -q 'tuic' </etc/v2ray-agent/sing-box/conf/config.json && [[ "${type}" == "tuic" ]]; then
+        if grep -q 'tuic' <${V2RAY_AGENT_BASE}/sing-box/conf/config.json && [[ "${type}" == "tuic" ]]; then
             rm "${singBoxConfigPath}09_tuic_inbounds.json"
             echoContent green " ---> 删除sing-box tuic配置成功"
         fi
 
-        if grep -q 'hysteria2' </etc/v2ray-agent/sing-box/conf/config.json && [[ "${type}" == "hysteria2" ]]; then
+        if grep -q 'hysteria2' <${V2RAY_AGENT_BASE}/sing-box/conf/config.json && [[ "${type}" == "hysteria2" ]]; then
             rm "${singBoxConfigPath}06_hysteria2_inbounds.json"
             echoContent green " ---> 删除sing-box hysteria2配置成功"
         fi
@@ -826,7 +841,7 @@ unInstallSingBox() {
     else
         handleSingBox stop
         rm /etc/systemd/system/sing-box.service
-        rm -rf /etc/v2ray-agent/sing-box/*
+        rm -rf ${V2RAY_AGENT_BASE}/sing-box/*
         echoContent green " ---> sing-box 卸载完成"
     fi
 }
@@ -865,7 +880,7 @@ readConfigHostPathUUID() {
         fi
 
         # reality
-        if echo ${currentInstallProtocolType} | grep -q ",7,"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
 
             currentClients=$(jq -r .inbounds[1].settings.clients ${configPath}07_VLESS_vision_reality_inbounds.json)
             currentUUID=$(jq -r .inbounds[1].settings.clients[0].id ${configPath}07_VLESS_vision_reality_inbounds.json)
@@ -875,7 +890,7 @@ readConfigHostPathUUID() {
             fi
         fi
         # reality xhttp
-        if echo ${currentInstallProtocolType} | grep -q ",12,"; then
+        if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
 
             currentClients=$(jq -r .inbounds[0].settings.clients ${configPath}12_VLESS_XHTTP_inbounds.json)
             currentUUID=$(jq -r .inbounds[0].settings.clients[0].id ${configPath}12_VLESS_XHTTP_inbounds.json)
@@ -939,8 +954,8 @@ readConfigHostPathUUID() {
         fi
         # 11_VMess_HTTPUpgrade_inbounds path reading removed
     fi
-    if [[ -f "/etc/v2ray-agent/cdn" ]] && [[ -n "$(head -1 /etc/v2ray-agent/cdn)" ]]; then
-        currentCDNAddress=$(head -1 /etc/v2ray-agent/cdn)
+    if [[ -f "${V2RAY_AGENT_BASE}/cdn" ]] && [[ -n "$(head -1 ${V2RAY_AGENT_BASE}/cdn)" ]]; then
+        currentCDNAddress=$(head -1 ${V2RAY_AGENT_BASE}/cdn)
     else
         currentCDNAddress="${currentHost}"
     fi
@@ -969,46 +984,46 @@ showInstallStatus() {
         if [[ -n ${currentInstallProtocolType} ]]; then
             echoContent yellow "已安装协议: \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",0,"; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             echoContent yellow "VLESS+TCP[TLS_Vision] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",1,"; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             echoContent yellow "VLESS+WS[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",2,"; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             echoContent yellow "Trojan+gRPC[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",3,"; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             echoContent yellow "VMess+WS[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",4,"; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             echoContent yellow "Trojan+TCP[TLS] \c"
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",5,"; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             echoContent yellow "VLESS+gRPC[TLS] \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",6,"; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             echoContent yellow "Hysteria2 \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",7,"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             echoContent yellow "VLESS+Reality+Vision \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",8,"; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             echoContent yellow "VLESS+Reality+gRPC \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",9,"; then
+        if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             echoContent yellow "Tuic \c"
         fi
         # protocol 10 (Naive) and 11 (VMess+HTTPUpgrade) removed
-        if echo ${currentInstallProtocolType} | grep -q ",12,"; then
+        if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
             echoContent yellow "VLESS+Reality+XHTTP \c"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",13,"; then
+        if [[ "${currentInstallProtocolType}" == *,13,* ]]; then
             echoContent yellow "AnyTLS \c"
         fi
     fi
@@ -1018,11 +1033,11 @@ showInstallStatus() {
 cleanUp() {
     if [[ "$1" == "xrayDel" ]]; then
         handleXray stop
-        rm -rf /etc/v2ray-agent/xray/*
+        rm -rf ${V2RAY_AGENT_BASE}/xray/*
     elif [[ "$1" == "singBoxDel" ]]; then
         handleSingBox stop
-        rm -rf /etc/v2ray-agent/sing-box/conf/config.json >/dev/null 2>&1
-        rm -rf /etc/v2ray-agent/sing-box/conf/config/* >/dev/null 2>&1
+        rm -rf ${V2RAY_AGENT_BASE}/sing-box/conf/config.json >/dev/null 2>&1
+        rm -rf ${V2RAY_AGENT_BASE}/sing-box/conf/config/* >/dev/null 2>&1
     fi
 }
 initVar "$1"
@@ -1038,30 +1053,30 @@ readSingBoxConfig
 
 # 初始化安装目录
 mkdirTools() {
-    mkdir -p /etc/v2ray-agent/tls
-    mkdir -p /etc/v2ray-agent/subscribe_local/default
-    mkdir -p /etc/v2ray-agent/subscribe_local/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/tls
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_local/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_local/clashMeta
 
-    mkdir -p /etc/v2ray-agent/subscribe_remote/default
-    mkdir -p /etc/v2ray-agent/subscribe_remote/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_remote/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_remote/clashMeta
 
-    mkdir -p /etc/v2ray-agent/subscribe/default
-    mkdir -p /etc/v2ray-agent/subscribe/clashMetaProfiles
-    mkdir -p /etc/v2ray-agent/subscribe/clashMeta
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/default
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/clashMetaProfiles
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/clashMeta
 
-    mkdir -p /etc/v2ray-agent/subscribe/sing-box
-    mkdir -p /etc/v2ray-agent/subscribe/sing-box_profiles
-    mkdir -p /etc/v2ray-agent/subscribe_local/sing-box
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/sing-box
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe/sing-box_profiles
+    mkdir -p ${V2RAY_AGENT_BASE}/subscribe_local/sing-box
 
-    mkdir -p /etc/v2ray-agent/xray/conf
-    mkdir -p /etc/v2ray-agent/xray/reality_scan
-    mkdir -p /etc/v2ray-agent/xray/tmp
+    mkdir -p ${V2RAY_AGENT_BASE}/xray/conf
+    mkdir -p ${V2RAY_AGENT_BASE}/xray/reality_scan
+    mkdir -p ${V2RAY_AGENT_BASE}/xray/tmp
     mkdir -p /etc/systemd/system/
     mkdir -p /tmp/v2ray-agent-tls/
 
-    mkdir -p /etc/v2ray-agent/warp
+    mkdir -p ${V2RAY_AGENT_BASE}/warp
 
-    mkdir -p /etc/v2ray-agent/sing-box/conf/config
+    mkdir -p ${V2RAY_AGENT_BASE}/sing-box/conf/config
 
     mkdir -p /usr/share/nginx/html/
 }
@@ -1080,17 +1095,27 @@ installTools() {
         dpkg --configure -a
     fi
 
-    if [[ -n $(pgrep -f "apt") ]]; then
-        pgrep -f apt | xargs kill -9
-    fi
+    # 等待dpkg/apt锁释放，而非强制终止（避免损坏包数据库）
+    local _dpkg_lock="/var/lib/dpkg/lock-frontend"
+    local _lock_wait=0
+    while fuser "$_dpkg_lock" >/dev/null 2>&1; do
+        if [[ ${_lock_wait} -ge 120 ]]; then
+            echoContent yellow " ---> dpkg锁等待超时(120s)，可能存在僵尸进程"
+            echoContent yellow " ---> 如确认无其他安装进程，可手动执行: rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock"
+            break
+        fi
+        echoContent yellow " ---> 检测到apt/dpkg正在运行，等待锁释放... (${_lock_wait}s)"
+        sleep 5
+        ((_lock_wait += 5))
+    done
 
     echoContent green " ---> 检查、安装更新【新机器会很慢，如长时间无反应，请手动停止后重新执行】"
 
     if [[ "${release}" != "centos" ]]; then
-        ${upgrade} >/etc/v2ray-agent/install.log 2>&1
+        ${upgrade} >${V2RAY_AGENT_BASE}/install.log 2>&1
     fi
 
-    if grep <"/etc/v2ray-agent/install.log" -q "changed"; then
+    if grep <"${V2RAY_AGENT_BASE}/install.log" -q "changed"; then
         ${updateReleaseInfoChange} >/dev/null 2>&1
     fi
 
@@ -1245,11 +1270,24 @@ installTools() {
     else
         if [[ ! -d "$HOME/.acme.sh" ]] || [[ -d "$HOME/.acme.sh" && -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
             echoContent green " ---> 安装acme.sh"
-            curl -s https://get.acme.sh | sh >/etc/v2ray-agent/tls/acme.log 2>&1
+            # 先下载再验证再执行，避免 curl|sh 风险
+            curl -s https://get.acme.sh -o /tmp/acme.sh.install.tmp >/dev/null 2>&1
+            if [[ ! -s /tmp/acme.sh.install.tmp ]]; then
+                echoContent red "  acme.sh下载失败--->"
+                exit 0
+            fi
+            # 基本脚本头验证
+            if ! head -1 /tmp/acme.sh.install.tmp | grep -q '#!/'; then
+                echoContent red "  acme.sh下载内容异常，可能被篡改--->"
+                rm -f /tmp/acme.sh.install.tmp
+                exit 0
+            fi
+            sh /tmp/acme.sh.install.tmp >${V2RAY_AGENT_BASE}/tls/acme.log 2>&1
+            rm -f /tmp/acme.sh.install.tmp
 
             if [[ ! -d "$HOME/.acme.sh" ]] || [[ -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
                 echoContent red "  acme安装失败--->"
-                tail -n 100 /etc/v2ray-agent/tls/acme.log
+                tail -n 100 ${V2RAY_AGENT_BASE}/tls/acme.log
                 echoContent yellow "错误排查:"
                 echoContent red "  1.获取Github文件失败，请等待Github恢复后尝试，恢复进度可查看 [https://www.githubstatus.com/]"
                 echoContent red "  2.acme.sh脚本出现bug，可查看[https://github.com/acmesh-official/acme.sh] issues"
@@ -1368,7 +1406,7 @@ checkDNSIP() {
     local domain=$1
     local dnsIP=
     ipType=4
-    dnsIP=$(dig @1.1.1.1 +time=2 +short "${domain}" | grep -E "^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$")
+    dnsIP=$(dig @"${DNS_RESOLVER}" +time=2 +short "${domain}" | grep -E "^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$")
     if [[ -z "${dnsIP}" ]]; then
         dnsIP=$(dig @8.8.8.8 +time=2 +short "${domain}" | grep -E "^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$")
     fi
@@ -1660,7 +1698,7 @@ singBoxNginxConfig() {
     nginxVersion=$(nginx -v 2>&1)
 
     local singBoxNginxSSL=
-    singBoxNginxSSL="ssl_certificate /etc/v2ray-agent/tls/${domain}.crt;ssl_certificate_key /etc/v2ray-agent/tls/${domain}.key;"
+    singBoxNginxSSL="ssl_certificate ${V2RAY_AGENT_BASE}/tls/${domain}.crt;ssl_certificate_key ${V2RAY_AGENT_BASE}/tls/${domain}.key;"
 
     if echo "${nginxVersion}" | grep -q "1.25" && [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $3}') -gt 0 ]] || [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $2}') -gt 25 ]]; then
         nginxH2Conf="listen ${port} so_keepalive=on ssl;http2 on;"
@@ -1717,7 +1755,7 @@ customSSLEmail() {
                 sslEmail="$(date +%s%N | md5sum | cut -c 1-6)@gmail.com"
                 echoContent yellow " ---> 自动生成虚拟邮箱: ${sslEmail}"
             fi
-            if echo "${sslEmail}" | grep -q "@"; then
+            if echo "${sslEmail}" | grep -qE '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'; then
                 echo "ACCOUNT_EMAIL='${sslEmail}'" >>/root/.acme.sh/account.conf
                 echoContent green " ---> 添加完毕"
             else
@@ -1948,7 +1986,7 @@ switchSSLType() {
             echoContent red " ---> buypass不支持API申请证书"
             exit 0
         fi
-        echo "${sslType}" >/etc/v2ray-agent/tls/ssl_type
+        echo "${sslType}" >${V2RAY_AGENT_BASE}/tls/ssl_type
     fi
 }
 
@@ -1968,19 +2006,19 @@ acmeInstallSSL() {
 
     if [[ "${dnsAPIType}" == "cloudflare" ]]; then
         echoContent green " ---> Cloudflare DNS API 生成证书中"
-        sudo CF_Token="${cfAPIToken}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_cf -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+        sudo CF_Token="${cfAPIToken}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_cf -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
     elif [[ "${dnsAPIType}" == "aliyun" ]]; then
         echoContent green " ---> 阿里云 DNS API 生成证书中"
-        sudo Ali_Key="${aliKey}" Ali_Secret="${aliSecret}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_ali -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+        sudo Ali_Key="${aliKey}" Ali_Secret="${aliSecret}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_ali -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
     elif [[ "${dnsAPIType}" == "dnspod" ]]; then
         echoContent green " ---> 腾讯云DNSPod API 生成证书中"
-        sudo DP_Id="${dpId}" DP_Key="${dpKey}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_dp -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+        sudo DP_Id="${dpId}" DP_Key="${dpKey}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_dp -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
     else
         echoContent green " ---> 独立80端口模式生成证书中"
         if [[ "${ipType}" == "6" ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" --listen-v6 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" --listen-v6 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
         else
-            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" 2>&1 | tee -a /etc/v2ray-agent/tls/acme.log >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
         fi
     fi
 }
@@ -1996,8 +2034,8 @@ setupCertRenewalCron() {
 
 # 证书申请结果验证（整合自 acme-yg checktls）
 verifyCertificate() {
-    local tlsCertPath="/etc/v2ray-agent/tls/${tlsDomain}.crt"
-    local tlsKeyPath="/etc/v2ray-agent/tls/${tlsDomain}.key"
+    local tlsCertPath="${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt"
+    local tlsKeyPath="${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key"
 
     if [[ -f "${tlsCertPath}" && -f "${tlsKeyPath}" && -s "${tlsCertPath}" && -s "${tlsKeyPath}" ]]; then
         echoContent green " ---> 域名证书申请成功！"
@@ -2020,7 +2058,7 @@ verifyCertificate() {
         fi
     else
         echoContent red " ---> 证书文件验证失败，请检查acme日志"
-        tail -n 20 /etc/v2ray-agent/tls/acme.log 2>/dev/null
+        tail -n 20 ${V2RAY_AGENT_BASE}/tls/acme.log 2>/dev/null
     fi
 }
 
@@ -2053,7 +2091,7 @@ uninstallCertificate() {
     # 卸载 acme.sh
     bash "$HOME/.acme.sh/acme.sh" --uninstall 2>/dev/null
     rm -rf "$HOME/.acme.sh" acme.sh
-    rm -rf /etc/v2ray-agent/tls/*.crt /etc/v2ray-agent/tls/*.key
+    rm -rf ${V2RAY_AGENT_BASE}/tls/*.crt ${V2RAY_AGENT_BASE}/tls/*.key
 
     # 清理 cron
     crontab -l 2>/dev/null | grep -v "acme.sh" | crontab - 2>/dev/null
@@ -2097,6 +2135,12 @@ checkPort() {
 
 # 安装TLS
 installTLS() {
+    local _tlsRetryDepth="${2:-0}"
+    if [[ "${_tlsRetryDepth}" -ge 3 ]]; then
+        echoContent red " ---> TLS安装已重试3次仍失败，请手动排查问题"
+        warpAutoRestore
+        exit 1
+    fi
     echoContent skyBlue "\n进度  $1/${totalProgress} : 申请TLS证书\n"
     readAcmeTLS
     local tlsDomain=${domain}
@@ -2115,15 +2159,15 @@ installTLS() {
     fi
 
     # 安装tls
-    if [[ -f "/etc/v2ray-agent/tls/${tlsDomain}.crt" && -f "/etc/v2ray-agent/tls/${tlsDomain}.key" && -n $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]] || [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]] || [[ "${installedDNSAPIStatus}" == "true" ]]; then
+    if [[ -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" && -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" && -n $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]] || [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]] || [[ "${installedDNSAPIStatus}" == "true" ]]; then
         echoContent green " ---> 检测到证书"
         renewalTLS
 
-        if [[ -z $(find /etc/v2ray-agent/tls/ -name "${tlsDomain}.crt") ]] || [[ -z $(find /etc/v2ray-agent/tls/ -name "${tlsDomain}.key") ]] || [[ -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]]; then
+        if [[ -z $(find ${V2RAY_AGENT_BASE}/tls/ -name "${tlsDomain}.crt") ]] || [[ -z $(find ${V2RAY_AGENT_BASE}/tls/ -name "${tlsDomain}.key") ]] || [[ -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
             if [[ "${installedDNSAPIStatus}" == "true" ]]; then
-                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
             else
-                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
             fi
 
         else
@@ -2132,9 +2176,9 @@ installTLS() {
                     echoContent yellow " ---> 如未过期或者自定义证书请选择[n]\n"
                     read -r -p "是否重新安装？[y/n]:" reInstallStatus
                     if [[ "${reInstallStatus}" == "y" ]]; then
-                        rm -rf /etc/v2ray-agent/tls/*
+                        rm -rf ${V2RAY_AGENT_BASE}/tls/*
                         warpAutoRestore
-                        installTLS "$1"
+                        installTLS "$1" "$((_tlsRetryDepth + 1))"
                         return
                     fi
                 fi
@@ -2156,15 +2200,15 @@ installTLS() {
         selectAcmeInstallSSL
 
         if [[ "${installedDNSAPIStatus}" == "true" ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
         else
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "/etc/v2ray-agent/tls/${tlsDomain}.crt" --keypath "/etc/v2ray-agent/tls/${tlsDomain}.key" --ecc >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
         fi
 
-        if [[ ! -f "/etc/v2ray-agent/tls/${tlsDomain}.crt" || ! -f "/etc/v2ray-agent/tls/${tlsDomain}.key" ]] || [[ -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.key") || -z $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]]; then
-            tail -n 10 /etc/v2ray-agent/tls/acme.log
+        if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" || ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" ]] || [[ -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key") || -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
+            tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log
             if [[ ${installTLSCount} == "1" ]]; then
-                echoContent red " ---> TLS安装失败，请检查acme日志: /etc/v2ray-agent/tls/acme.log"
+                echoContent red " ---> TLS安装失败，请检查acme日志: ${V2RAY_AGENT_BASE}/tls/acme.log"
                 echoContent yellow " ---> 常见原因及解决方案："
                 echoContent yellow "     1. 域名解析IP与VPS本地IP不一致"
                 echoContent yellow "        → 确保CF CDN黄云已关闭（仅DNS），解析IP必须是VPS本地IP"
@@ -2185,23 +2229,23 @@ installTLS() {
             installTLSCount=1
             echo
 
-            if tail -n 10 /etc/v2ray-agent/tls/acme.log | grep -q "Could not validate email address as valid"; then
+            if tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep -q "Could not validate email address as valid"; then
                 echoContent red " ---> 邮箱无法通过SSL厂商验证，请重新输入"
                 echo
                 customSSLEmail "validate email"
-                installTLS "$1"
-            elif tail -n 10 /etc/v2ray-agent/tls/acme.log | grep -q "too many certificates already issued"; then
+                installTLS "$1" "$((_tlsRetryDepth + 1))"
+            elif tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep -q "too many certificates already issued"; then
                 echoContent red " ---> 该域名申请证书次数过多，已触发Let's Encrypt频率限制"
                 echoContent yellow " ---> 建议：更换二级域名前缀，或等待一周后重试"
                 warpAutoRestore
                 exit 0
-            elif tail -n 10 /etc/v2ray-agent/tls/acme.log | grep -q "DNS problem"; then
+            elif tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep -q "DNS problem"; then
                 echoContent red " ---> DNS解析异常，请检查域名DNS设置"
                 echoContent yellow " ---> 确保域名已正确解析到VPS IP，且CDN黄云已关闭"
                 warpAutoRestore
                 exit 0
             else
-                installTLS "$1"
+                installTLS "$1" "$((_tlsRetryDepth + 1))"
             fi
         fi
 
@@ -2319,9 +2363,9 @@ nginxBlog() {
 # 修改http_port_t端口
 updateSELinuxHTTPPortT() {
 
-    $(find /usr/bin /usr/sbin | grep -w journalctl) -xe >/etc/v2ray-agent/nginx_error.log 2>&1
+    $(find /usr/bin /usr/sbin | grep -w journalctl) -xe >${V2RAY_AGENT_BASE}/nginx_error.log 2>&1
 
-    if find /usr/bin /usr/sbin | grep -q -w semanage && find /usr/bin /usr/sbin | grep -q -w getenforce && grep -E "31300|31302" </etc/v2ray-agent/nginx_error.log | grep -q "Permission denied"; then
+    if find /usr/bin /usr/sbin | grep -q -w semanage && find /usr/bin /usr/sbin | grep -q -w getenforce && grep -E "31300|31302" <${V2RAY_AGENT_BASE}/nginx_error.log | grep -q "Permission denied"; then
         echoContent red " ---> 检查SELinux端口是否开放"
         if ! $(find /usr/bin /usr/sbin | grep -w semanage) port -l | grep http_port | grep -q 31300; then
             $(find /usr/bin /usr/sbin | grep -w semanage) port -a -t http_port_t -p tcp 31300
@@ -2344,9 +2388,9 @@ handleNginx() {
 
     if ! echo "${selectCustomInstallType}" | grep -qwE ",7,|,8,|,7,8," && [[ -z $(pgrep -f "nginx") ]] && [[ "$1" == "start" ]]; then
         if [[ "${release}" == "alpine" ]]; then
-            rc-service nginx start 2>/etc/v2ray-agent/nginx_error.log
+            rc-service nginx start 2>${V2RAY_AGENT_BASE}/nginx_error.log
         else
-            systemctl start nginx 2>/etc/v2ray-agent/nginx_error.log
+            systemctl start nginx 2>${V2RAY_AGENT_BASE}/nginx_error.log
         fi
 
         sleep 0.5
@@ -2355,7 +2399,7 @@ handleNginx() {
             echoContent red " ---> Nginx启动失败"
             echoContent red " ---> 请将下方日志反馈给开发者"
             nginx -t 2>&1
-            if grep -q "journalctl -xe" </etc/v2ray-agent/nginx_error.log; then
+            if grep -q "journalctl -xe" <${V2RAY_AGENT_BASE}/nginx_error.log; then
                 updateSELinuxHTTPPortT
             fi
         else
@@ -2382,12 +2426,12 @@ handleNginx() {
 installCronTLS() {
     if [[ -z "${btDomain}" ]]; then
         echoContent skyBlue "\n进度 $1/${totalProgress} : 添加定时维护证书"
-        crontab -l >/etc/v2ray-agent/backup_crontab.cron
+        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
         local historyCrontab
-        historyCrontab=$(sed '/v2ray-agent/d;/acme.sh/d' /etc/v2ray-agent/backup_crontab.cron)
-        echo "${historyCrontab}" >/etc/v2ray-agent/backup_crontab.cron
-        echo "30 1 * * * /bin/bash /etc/v2ray-agent/install.sh RenewTLS >> /etc/v2ray-agent/crontab_tls.log 2>&1" >>/etc/v2ray-agent/backup_crontab.cron
-        crontab /etc/v2ray-agent/backup_crontab.cron
+        historyCrontab=$(sed '/v2ray-agent/d;/acme.sh/d' ${V2RAY_AGENT_BASE}/backup_crontab.cron)
+        echo "${historyCrontab}" >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        echo "30 1 * * * /bin/bash ${V2RAY_AGENT_BASE}/install.sh RenewTLS >> ${V2RAY_AGENT_BASE}/crontab_tls.log 2>&1" >>${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab ${V2RAY_AGENT_BASE}/backup_crontab.cron
         echoContent green "\n ---> 添加定时维护证书成功"
     fi
 }
@@ -2399,14 +2443,15 @@ installCronUpdateGeo() {
             exit 0
         fi
         echoContent skyBlue "\n进度 1/1 : 添加定时更新geo文件"
-        crontab -l >/etc/v2ray-agent/backup_crontab.cron
-        echo "35 1 * * * /bin/bash /etc/v2ray-agent/install.sh UpdateGeo >> /etc/v2ray-agent/crontab_tls.log 2>&1" >>/etc/v2ray-agent/backup_crontab.cron
-        crontab /etc/v2ray-agent/backup_crontab.cron
+        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        echo "35 1 * * * /bin/bash ${V2RAY_AGENT_BASE}/install.sh UpdateGeo >> ${V2RAY_AGENT_BASE}/crontab_tls.log 2>&1" >>${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab ${V2RAY_AGENT_BASE}/backup_crontab.cron
         echoContent green "\n ---> 添加定时更新geo文件成功"
     fi
 }
 
-# 更新证书
+# 更新证书（需要root权限执行acme.sh --cron和证书安装操作）
+# 此函数由cron定时任务或菜单手动调用，确保以root身份运行
 renewalTLS() {
 
     if [[ -n $1 ]]; then
@@ -2418,8 +2463,8 @@ renewalTLS() {
         domain=${tlsDomain}
     fi
 
-    if [[ -f "/etc/v2ray-agent/tls/ssl_type" ]]; then
-        if grep -q "buypass" <"/etc/v2ray-agent/tls/ssl_type"; then
+    if [[ -f "${V2RAY_AGENT_BASE}/tls/ssl_type" ]]; then
+        if grep -q "buypass" <"${V2RAY_AGENT_BASE}/tls/ssl_type"; then
             sslRenewalDays=180
         fi
     fi
@@ -2461,13 +2506,13 @@ renewalTLS() {
             fi
 
             sudo "$HOME/.acme.sh/acme.sh" --cron --home "$HOME/.acme.sh"
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath /etc/v2ray-agent/tls/"${domain}.crt" --keypath /etc/v2ray-agent/tls/"${domain}.key" --ecc
+            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath ${V2RAY_AGENT_BASE}/tls/"${domain}.crt" --keypath ${V2RAY_AGENT_BASE}/tls/"${domain}.key" --ecc
             reloadCore
             handleNginx start
         else
             echoContent green " ---> 证书有效"
         fi
-    elif [[ -f "/etc/v2ray-agent/tls/${tlsDomain}.crt" && -f "/etc/v2ray-agent/tls/${tlsDomain}.key" && -n $(cat "/etc/v2ray-agent/tls/${tlsDomain}.crt") ]]; then
+    elif [[ -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" && -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" && -n $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
         echoContent yellow " ---> 检测到使用自定义证书，无法执行renew操作。"
     else
         echoContent red " ---> 未安装"
@@ -2476,10 +2521,15 @@ renewalTLS() {
 
 # 安装 sing-box
 installSingBox() {
+    local _singBoxRetryDepth="${2:-0}"
+    if [[ "${_singBoxRetryDepth}" -ge 3 ]]; then
+        echoContent red " ---> sing-box安装已重试3次仍失败，请手动排查问题"
+        return
+    fi
     readInstallType
     echoContent skyBlue "\n进度  $1/${totalProgress} : 安装sing-box"
 
-    if [[ ! -f "/etc/v2ray-agent/sing-box/sing-box" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" ]]; then
 
         if [[ "${prereleaseStatus}" == "true" ]]; then
             version=$(curl -s "https://api.github.com/repos/SagerNet/sing-box/releases?per_page=20" | jq -r ".[]|select (.prerelease==${prereleaseStatus})|.tag_name" | head -1)
@@ -2490,46 +2540,57 @@ installSingBox() {
         echoContent green " ---> 最新版本:${version}"
 
         if [[ "${release}" == "alpine" ]]; then
-            wget -c -q -P /etc/v2ray-agent/sing-box/ "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
+            wget -c -q -P ${V2RAY_AGENT_BASE}/sing-box/ "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
         else
-            wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/sing-box/ "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
+            wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/sing-box/ "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
         fi
 
-        if [[ ! -f "/etc/v2ray-agent/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" ]]; then
+        if [[ ! -f "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" ]]; then
+            echoContent red " ---> sing-box核心下载失败"
+            echoContent yellow " ---> 可能原因: 网络不通、GitHub被墙、磁盘空间不足"
+            echoContent yellow " ---> 请检查: curl -I https://github.com/SagerNet/sing-box/releases"
+            echoContent yellow " ---> 日志: ${V2RAY_AGENT_BASE}/install.log"
             read -r -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
             if [[ "${downloadStatus}" == "y" ]]; then
-                installSingBox "$1"
+                installSingBox "$1" "$((_singBoxRetryDepth + 1))"
             fi
         else
             # SHA256完整性校验
             echoContent skyBlue " ---> 校验sing-box完整性..."
             expectedSha256=$(curl -sL "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz.dgst" 2>/dev/null | grep "SHA256" | awk '{print $NF}')
             if [[ -n "${expectedSha256}" ]]; then
-                actualSha256=$(sha256sum "/etc/v2ray-agent/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" | awk '{print $1}')
+                actualSha256=$(sha256sum "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" | awk '{print $1}')
                 if [[ "${expectedSha256}" != "${actualSha256}" ]]; then
                     echoContent red " ---> SHA256校验失败！文件可能被篡改"
                     echoContent red " ---> 期望: ${expectedSha256}"
                     echoContent red " ---> 实际: ${actualSha256}"
-                    rm -f "/etc/v2ray-agent/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
+                    rm -f "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
                     read -r -p "是否重新下载？[y/n]" downloadStatus
                     if [[ "${downloadStatus}" == "y" ]]; then
-                        installSingBox "$1"
+                        installSingBox "$1" "$((_singBoxRetryDepth + 1))"
                     fi
                     return
                 fi
                 echoContent green " ---> SHA256校验通过 ✓"
             else
-                echoContent yellow " ---> 警告: 未获取到校验信息，跳过校验"
+                echoContent yellow " ---> 警告: 未获取到校验信息（可能是网络问题），无法验证文件完整性"
+                read -r -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
+                if [[ "${skipVerifyStatus}" != "y" ]]; then
+                    echoContent red " ---> 安装中止，请检查网络后重试"
+                    rm -f "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
+                    return
+                fi
+                echoContent yellow " ---> 跳过SHA256校验继续安装（存在安全风险）"
             fi
 
-            tar zxvf "/etc/v2ray-agent/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" -C "/etc/v2ray-agent/sing-box/" >/dev/null 2>&1
+            tar zxvf "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" -C "${V2RAY_AGENT_BASE}/sing-box/" >/dev/null 2>&1
 
-            mv "/etc/v2ray-agent/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}/sing-box" /etc/v2ray-agent/sing-box/sing-box
-            rm -rf /etc/v2ray-agent/sing-box/sing-box-*
-            chmod 755 /etc/v2ray-agent/sing-box/sing-box
+            mv "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}/sing-box" ${V2RAY_AGENT_BASE}/sing-box/sing-box
+            rm -rf ${V2RAY_AGENT_BASE}/sing-box/sing-box-*
+            chmod 755 ${V2RAY_AGENT_BASE}/sing-box/sing-box
         fi
     else
-        echoContent green " ---> 当前版本:v$(/etc/v2ray-agent/sing-box/sing-box version | grep "sing-box version" | awk '{print $3}')"
+        echoContent green " ---> 当前版本:v$(${V2RAY_AGENT_BASE}/sing-box/sing-box version | grep "sing-box version" | awk '{print $3}')"
 
         version=$(curl -s "https://api.github.com/repos/SagerNet/sing-box/releases?per_page=20" | jq -r ".[]|select (.prerelease==${prereleaseStatus})|.tag_name" | head -1)
         echoContent green " ---> 最新版本:${version}"
@@ -2537,8 +2598,8 @@ installSingBox() {
         if [[ -z "${lastInstallationConfig}" ]]; then
             read -r -p "是否更新、升级？[y/n]:" reInstallSingBoxStatus
             if [[ "${reInstallSingBoxStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/sing-box/sing-box
-                installSingBox "$1"
+                rm -f ${V2RAY_AGENT_BASE}/sing-box/sing-box
+                installSingBox "$1" "$((_singBoxRetryDepth + 1))"
             fi
         fi
     fi
@@ -2555,6 +2616,11 @@ checkWgetShowProgress() {
 }
 # 安装xray
 installXray() {
+    local _xrayRetryDepth="${3:-0}"
+    if [[ "${_xrayRetryDepth}" -ge 3 ]]; then
+        echoContent red " ---> Xray安装已重试3次仍失败，请手动排查问题"
+        return
+    fi
     readInstallType
     local prereleaseStatus=false
     if [[ "$2" == "true" ]]; then
@@ -2563,7 +2629,7 @@ installXray() {
 
     echoContent skyBlue "\n进度  $1/${totalProgress} : 安装Xray"
 
-    if [[ ! -f "/etc/v2ray-agent/xray/xray" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
         if [[ "${prereleaseStatus}" == "true" ]]; then
             version=$(curl -s "https://api.github.com/repos/XTLS/Xray-core/releases?per_page=5" | jq -r ".[]|select (.prerelease==${prereleaseStatus})|.tag_name" | head -1)
         else
@@ -2572,63 +2638,74 @@ installXray() {
 
         echoContent green " ---> Xray-core版本:${version}"
         if [[ "${release}" == "alpine" ]]; then
-            wget -c -q -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+            wget -c -q -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
         else
-            wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+            wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
         fi
 
-        if [[ ! -f "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" ]]; then
+        if [[ ! -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" ]]; then
+            echoContent red " ---> Xray-core下载失败"
+            echoContent yellow " ---> 可能原因: 网络不通、GitHub被墙、磁盘空间不足"
+            echoContent yellow " ---> 请检查: curl -I https://github.com/XTLS/Xray-core/releases"
+            echoContent yellow " ---> 日志: ${V2RAY_AGENT_BASE}/install.log"
             read -r -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
             if [[ "${downloadStatus}" == "y" ]]; then
-                installXray "$1"
+                installXray "$1" "" "$((_xrayRetryDepth + 1))"
             fi
         else
             # SHA256完整性校验
             echoContent skyBlue " ---> 校验Xray-core完整性..."
             expectedSha256=$(curl -sL "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip.dgst" 2>/dev/null | grep "SHA-256" | awk '{print $NF}')
             if [[ -n "${expectedSha256}" ]]; then
-                actualSha256=$(sha256sum "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" | awk '{print $1}')
+                actualSha256=$(sha256sum "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" | awk '{print $1}')
                 if [[ "${expectedSha256}" != "${actualSha256}" ]]; then
                     echoContent red " ---> SHA256校验失败！文件可能被篡改"
                     echoContent red " ---> 期望: ${expectedSha256}"
                     echoContent red " ---> 实际: ${actualSha256}"
-                    rm -f "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip"
+                    rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
                     read -r -p "是否重新下载？[y/n]" downloadStatus
                     if [[ "${downloadStatus}" == "y" ]]; then
-                        installXray "$1" "$2"
+                        installXray "$1" "$2" "$((_xrayRetryDepth + 1))"
                     fi
                     return
                 fi
                 echoContent green " ---> SHA256校验通过 ✓"
             else
-                echoContent yellow " ---> 警告: 未获取到校验信息，跳过校验"
+                echoContent yellow " ---> 警告: 未获取到校验信息（可能是网络问题），无法验证文件完整性"
+                read -r -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
+                if [[ "${skipVerifyStatus}" != "y" ]]; then
+                    echoContent red " ---> 安装中止，请检查网络后重试"
+                    rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+                    return
+                fi
+                echoContent yellow " ---> 跳过SHA256校验继续安装（存在安全风险）"
             fi
 
-            unzip -o "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" -d /etc/v2ray-agent/xray >/dev/null
-            rm -rf "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip"
+            unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/xray >/dev/null
+            rm -rf "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
 
             version=$(curl -s https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases?per_page=1 | jq -r '.[]|.tag_name')
             echoContent skyBlue "------------------------Version-------------------------------"
             echo "version:${version}"
-            rm /etc/v2ray-agent/xray/geo* >/dev/null 2>&1
+            rm ${V2RAY_AGENT_BASE}/xray/geo* >/dev/null 2>&1
 
             if [[ "${release}" == "alpine" ]]; then
-                wget -c -q -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
-                wget -c -q -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
+                wget -c -q -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
+                wget -c -q -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
             else
-                wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
-                wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
+                wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
+                wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geoip.dat"
             fi
 
-            chmod 755 /etc/v2ray-agent/xray/xray
+            chmod 755 ${V2RAY_AGENT_BASE}/xray/xray
         fi
     else
         if [[ -z "${lastInstallationConfig}" ]]; then
-            echoContent green " ---> Xray-core版本:$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+            echoContent green " ---> Xray-core版本:$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
             read -r -p "是否更新、升级？[y/n]:" reInstallXrayStatus
             if [[ "${reInstallXrayStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/xray/xray
-                installXray "$1" "$2"
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
+                installXray "$1" "$2" "$((_xrayRetryDepth + 1))"
             fi
         fi
     fi
@@ -2725,18 +2802,18 @@ updateXray() {
         echoContent green " ---> Xray-core版本:${version}"
 
         if [[ "${release}" == "alpine" ]]; then
-            wget -c -q -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+            wget -c -q -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
         else
-            wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
+            wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip"
         fi
 
-        unzip -o "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip" -d /etc/v2ray-agent/xray >/dev/null
-        rm -rf "/etc/v2ray-agent/xray/${xrayCoreCPUVendor}.zip"
-        chmod 755 /etc/v2ray-agent/xray/xray
+        unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/xray >/dev/null
+        rm -rf "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+        chmod 755 ${V2RAY_AGENT_BASE}/xray/xray
         handleXray stop
         handleXray start
     else
-        echoContent green " ---> 当前版本:v$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+        echoContent green " ---> 当前版本:v$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
         remoteVersion=$(curl -s "https://api.github.com/repos/XTLS/Xray-core/releases?per_page=5" | jq -r ".[]|select (.prerelease==${prereleaseStatus})|.tag_name" | head -1)
 
         echoContent green " ---> 最新版本:${remoteVersion}"
@@ -2750,19 +2827,19 @@ updateXray() {
         if [[ -n "$1" ]]; then
             read -r -p "回退版本为${version}，是否继续？[y/n]:" rollbackXrayStatus
             if [[ "${rollbackXrayStatus}" == "y" ]]; then
-                echoContent green " ---> 当前Xray-core版本:$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)"
+                echoContent green " ---> 当前Xray-core版本:$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
 
                 handleXray stop
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray "${version}"
             else
                 echoContent green " ---> 放弃回退版本"
             fi
-        elif [[ "${version}" == "v$(/etc/v2ray-agent/xray/xray --version | awk '{print $2}' | head -1)" ]]; then
+        elif [[ "${version}" == "v$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)" ]]; then
             read -r -p "当前版本与最新版相同，是否重新安装？[y/n]:" reInstallXrayStatus
             if [[ "${reInstallXrayStatus}" == "y" ]]; then
                 handleXray stop
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray
             else
                 echoContent green " ---> 放弃重新安装"
@@ -2770,7 +2847,7 @@ updateXray() {
         else
             read -r -p "最新版本为:${version}，是否更新？[y/n]:" installXrayStatus
             if [[ "${installXrayStatus}" == "y" ]]; then
-                rm -f /etc/v2ray-agent/xray/xray
+                rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray
             else
                 echoContent green " ---> 放弃更新"
@@ -2802,8 +2879,8 @@ installAlpineStartup() {
 #!/sbin/openrc-run
 
 description="sing-box service"
-command="/etc/v2ray-agent/sing-box/sing-box"
-command_args="run -c /etc/v2ray-agent/sing-box/conf/config.json"
+command="${V2RAY_AGENT_BASE}/sing-box/sing-box"
+command_args="run -c ${V2RAY_AGENT_BASE}/sing-box/conf/config.json"
 command_background=true
 pidfile="/var/run/sing-box.pid"
 EOF
@@ -2812,8 +2889,8 @@ EOF
 #!/sbin/openrc-run
 
 description="xray service"
-command="/etc/v2ray-agent/xray/xray"
-command_args="run -confdir /etc/v2ray-agent/xray/conf"
+command="${V2RAY_AGENT_BASE}/xray/xray"
+command_args="run -confdir ${V2RAY_AGENT_BASE}/xray/conf"
 command_background=true
 pidfile="/var/run/xray.pid"
 EOF
@@ -2825,7 +2902,7 @@ EOF
 # sing-box开机自启
 installSingBoxService() {
     echoContent skyBlue "\n进度  $1/${totalProgress} : 配置sing-box开机自启"
-    execStart='/etc/v2ray-agent/sing-box/sing-box run -c /etc/v2ray-agent/sing-box/conf/config.json'
+    execStart="${V2RAY_AGENT_BASE}/sing-box/sing-box run -c ${V2RAY_AGENT_BASE}/sing-box/conf/config.json"
 
     if [[ -n $(find /bin /usr/bin -name "systemctl") && "${release}" != "alpine" ]]; then
         rm -f /etc/systemd/system/sing-box.service
@@ -2863,7 +2940,7 @@ EOF
 # Xray开机自启
 installXrayService() {
     echoContent skyBlue "\n进度  $1/${totalProgress} : 配置Xray开机自启"
-    execStart='/etc/v2ray-agent/xray/xray run -confdir /etc/v2ray-agent/xray/conf'
+    execStart="${V2RAY_AGENT_BASE}/xray/xray run -confdir ${V2RAY_AGENT_BASE}/xray/conf"
     if [[ -n $(find /bin /usr/bin -name "systemctl") ]]; then
         rm -f /etc/systemd/system/xray.service
         touch /etc/systemd/system/xray.service
@@ -2907,7 +2984,7 @@ handleHysteria() {
             echoContent green " ---> Hysteria启动成功"
         else
             echoContent red "Hysteria启动失败"
-            echoContent red "请手动执行【/etc/v2ray-agent/hysteria/hysteria --log-level debug -c /etc/v2ray-agent/hysteria/conf/config.json server】，查看错误日志"
+            echoContent red "请手动执行【${V2RAY_AGENT_BASE}/hysteria/hysteria --log-level debug -c ${V2RAY_AGENT_BASE}/hysteria/conf/config.json server】，查看错误日志"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2945,9 +3022,9 @@ handleSingBox() {
             echoContent green " ---> sing-box启动成功"
         else
             echoContent red "sing-box启动失败"
-            echoContent yellow "请手动执行【 /etc/v2ray-agent/sing-box/sing-box merge config.json -C /etc/v2ray-agent/sing-box/conf/config/ -D /etc/v2ray-agent/sing-box/conf/ 】，查看错误日志"
+            echoContent yellow "请手动执行【 ${V2RAY_AGENT_BASE}/sing-box/sing-box merge config.json -C ${V2RAY_AGENT_BASE}/sing-box/conf/config/ -D ${V2RAY_AGENT_BASE}/sing-box/conf/ 】，查看错误日志"
             echo
-            echoContent yellow "如上面命令没有错误，请手动执行【 /etc/v2ray-agent/sing-box/sing-box run -c /etc/v2ray-agent/sing-box/conf/config.json 】，查看错误日志"
+            echoContent yellow "如上面命令没有错误，请手动执行【 ${V2RAY_AGENT_BASE}/sing-box/sing-box run -c ${V2RAY_AGENT_BASE}/sing-box/conf/config.json 】，查看错误日志"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -2984,7 +3061,7 @@ handleXray() {
             echoContent green " ---> Xray启动成功"
         else
             echoContent red "Xray启动失败"
-            echoContent red "请手动执行以下的命令后【/etc/v2ray-agent/xray/xray -confdir /etc/v2ray-agent/xray/conf】将错误日志进行反馈"
+            echoContent red "请手动执行以下的命令后【${V2RAY_AGENT_BASE}/xray/xray -confdir ${V2RAY_AGENT_BASE}/xray/conf】将错误日志进行反馈"
             exit 0
         fi
     elif [[ "$1" == "stop" ]]; then
@@ -3014,70 +3091,77 @@ initXrayClients() {
         uuid=$(echo "${user}" | jq -r .id//.uuid)
         email=$(echo "${user}" | jq -r .email//.name | awk -F "[-]" '{print $1}')
         currentUser=
-        if echo "${type}" | grep -q "0"; then
+        # VLESS TCP/TLS Vision (type=0) — 使用精确匹配",0,"避免误匹配10/20/30等
+        if [[ "${type}" == *,0,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"flow\":\"xtls-rprx-vision\",\"email\":\"${email}-VLESS_TCP/TLS_Vision\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # VLESS WS
-        if echo "${type}" | grep -q ",1,"; then
+        if [[ "${type}" == *,1,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VLESS_WS\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # VLESS XHTTP
-        if echo "${type}" | grep -q ",12,"; then
+        if [[ "${type}" == *,12,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VLESS_Reality_XHTTP\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # trojan grpc
-        if echo "${type}" | grep -q ",2,"; then
-            currentUser="{\"password\":\"${uuid}\",\"email\":\"${email}-Trojan_gRPC\"}"
+        if [[ "${type}" == *,2,* ]]; then
+            local trojanPassword
+            trojanPassword=$(generateRandomPassword)
+            currentUser="{\"password\":\"${trojanPassword}\",\"email\":\"${email}-Trojan_gRPC\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # VMess WS
-        if echo "${type}" | grep -q ",3,"; then
+        if [[ "${type}" == *,3,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VMess_WS\",\"alterId\": 0}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # trojan tcp
-        if echo "${type}" | grep -q ",4,"; then
-            currentUser="{\"password\":\"${uuid}\",\"email\":\"${email}-trojan_tcp\"}"
+        if [[ "${type}" == *,4,* ]]; then
+            local trojanPassword
+            trojanPassword=$(generateRandomPassword)
+            currentUser="{\"password\":\"${trojanPassword}\",\"email\":\"${email}-trojan_tcp\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # vless grpc
-        if echo "${type}" | grep -q ",5,"; then
+        if [[ "${type}" == *,5,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-vless_grpc\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # hysteria
-        if echo "${type}" | grep -q ",6,"; then
+        if [[ "${type}" == *,6,* ]]; then
             currentUser="{\"password\":\"${uuid}\",\"name\":\"${email}-singbox_hysteria2\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # vless reality vision
-        if echo "${type}" | grep -q ",7,"; then
+        if [[ "${type}" == *,7,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-vless_reality_vision\",\"flow\":\"xtls-rprx-vision\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # vless reality grpc
-        if echo "${type}" | grep -q ",8,"; then
+        if [[ "${type}" == *,8,* ]]; then
             currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-vless_reality_grpc\",\"flow\":\"\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # tuic
-        if echo "${type}" | grep -q ",9,"; then
-            currentUser="{\"uuid\":\"${uuid}\",\"password\":\"${uuid}\",\"name\":\"${email}-singbox_tuic\"}"
+        if [[ "${type}" == *,9,* ]]; then
+            local tuicPassword
+            tuicPassword=$(generateRandomPassword)
+            currentUser="{\"uuid\":\"${uuid}\",\"password\":\"${tuicPassword}\",\"name\":\"${email}-singbox_tuic\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
@@ -3103,60 +3187,68 @@ initSingBoxClients() {
         name=$(echo "${user}" | jq -r .name//.email//.username | awk -F "[-]" '{print $1}')
         currentUser=
         # VLESS Vision
-        if echo "${type}" | grep -q ",0,"; then
+        if [[ "${type}" == *,0,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${name}-VLESS_TCP/TLS_Vision\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # VLESS WS
-        if echo "${type}" | grep -q ",1,"; then
+        if [[ "${type}" == *,1,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VLESS_WS\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # VMess ws
-        if echo "${type}" | grep -q ",3,"; then
+        if [[ "${type}" == *,3,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VMess_WS\",\"alterId\": 0}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # trojan
-        if echo "${type}" | grep -q ",4,"; then
-            currentUser="{\"password\":\"${uuid}\",\"name\":\"${name}-Trojan_TCP\"}"
+        if [[ "${type}" == *,4,* ]]; then
+            local trojanPassword
+            trojanPassword=$(generateRandomPassword)
+            currentUser="{\"password\":\"${trojanPassword}\",\"name\":\"${name}-Trojan_TCP\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # VLESS Reality Vision
-        if echo "${type}" | grep -q ",7,"; then
+        if [[ "${type}" == *,7,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${name}-VLESS_Reality_Vision\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
         # VLESS Reality gRPC
-        if echo "${type}" | grep -q ",8,"; then
+        if [[ "${type}" == *,8,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VLESS_Reality_gPRC\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # hysteria2
-        if echo "${type}" | grep -q ",6,"; then
+        if [[ "${type}" == *,6,* ]]; then
             currentUser="{\"password\":\"${uuid}\",\"name\":\"${name}-singbox_hysteria2\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # tuic
-        if echo "${type}" | grep -q ",9,"; then
-            currentUser="{\"uuid\":\"${uuid}\",\"password\":\"${uuid}\",\"name\":\"${name}-singbox_tuic\"}"
+        if [[ "${type}" == *,9,* ]]; then
+            local tuicPassword
+            tuicPassword=$(generateRandomPassword)
+            currentUser="{\"uuid\":\"${uuid}\",\"password\":\"${tuicPassword}\",\"name\":\"${name}-singbox_tuic\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
         # naive and VMess HTTPUpgrade removed
         # anytls
-        if echo "${type}" | grep -q ",13,"; then
-            currentUser="{\"password\":\"${uuid}\",\"name\":\"${name}-anytls\"}"
+        if [[ "${type}" == *,13,* ]]; then
+            local anytlsPassword
+            anytlsPassword=$(generateRandomPassword)
+            currentUser="{\"password\":\"${anytlsPassword}\",\"name\":\"${name}-anytls\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        if echo "${type}" | grep -q ",20,"; then
-            currentUser="{\"username\":\"${uuid}\",\"password\":\"${uuid}\"}"
+        if [[ "${type}" == *,20,* ]]; then
+            local socks5Password
+            socks5Password=$(generateRandomPassword)
+            currentUser="{\"username\":\"${uuid}\",\"password\":\"${socks5Password}\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
@@ -3187,7 +3279,7 @@ initHysteriaPort() {
     if [[ -z ${hysteriaPort} ]]; then
         echoContent red " ---> 端口不可为空"
         initHysteriaPort "$2"
-    elif ((hysteriaPort < 1 || hysteriaPort > 65535)); then
+    elif ! echo "${hysteriaPort}" | grep -qE '^[0-9]+$' || ((hysteriaPort < 1 || hysteriaPort > 65535)); then
         echoContent red " ---> 端口不合法"
         initHysteriaPort "$2"
     fi
@@ -3423,7 +3515,7 @@ initTuicPort() {
     if [[ -z ${tuicPort} ]]; then
         echoContent red " ---> 端口不可为空"
         initTuicPort "$2"
-    elif ((tuicPort < 1 || tuicPort > 65535)); then
+    elif ! echo "${tuicPort}" | grep -qE '^[0-9]+$' || ((tuicPort < 1 || tuicPort > 65535)); then
         echoContent red " ---> 端口不合法"
         initTuicPort "$2"
     fi
@@ -3478,12 +3570,12 @@ initTuicProtocol() {
 #
 #    initTuicPort
 #    initTuicProtocol
-#    cat <<EOF >/etc/v2ray-agent/tuic/conf/config.json
+#    cat <<EOF >${V2RAY_AGENT_BASE}/tuic/conf/config.json
 #{
 #    "server": "[::]:${tuicPort}",
 #    "users": $(initXrayClients 9),
-#    "certificate": "/etc/v2ray-agent/tls/${currentHost}.crt",
-#    "private_key": "/etc/v2ray-agent/tls/${currentHost}.key",
+#    "certificate": "${V2RAY_AGENT_BASE}/tls/${currentHost}.crt",
+#    "private_key": "${V2RAY_AGENT_BASE}/tls/${currentHost}.key",
 #    "congestion_control":"${tuicAlgorithm}",
 #    "alpn": ["h3"],
 #    "log_level": "warn"
@@ -3637,7 +3729,7 @@ addXrayOutbound() {
     fi
 
     if [[ -n "${domainStrategy}" ]]; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
     "outbounds":[
         {
@@ -3653,7 +3745,7 @@ EOF
     fi
     # direct
     if echo "${tag}" | grep -q "direct"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
     "outbounds":[
         {
@@ -3669,7 +3761,7 @@ EOF
     fi
     # blackhole
     if echo "${tag}" | grep -q "blackhole"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
     "outbounds":[
         {
@@ -3682,7 +3774,7 @@ EOF
     fi
     # socks5 outbound
     if echo "${tag}" | grep -q "socks5"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
   "outbounds": [
     {
@@ -3708,7 +3800,7 @@ EOF
 EOF
     fi
     if echo "${tag}" | grep -q "wireguard_out_IPv4"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
   "outbounds": [
     {
@@ -3738,7 +3830,7 @@ EOF
 EOF
     fi
     if echo "${tag}" | grep -q "wireguard_out_IPv6"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
   "outbounds": [
     {
@@ -3768,7 +3860,7 @@ EOF
 EOF
     fi
     if echo "${tag}" | grep -q "vmess-out"; then
-        cat <<EOF >"/etc/v2ray-agent/xray/conf/${tag}.json"
+        cat <<EOF >"${V2RAY_AGENT_BASE}/xray/conf/${tag}.json"
 {
   "outbounds": [
     {
@@ -3811,8 +3903,8 @@ EOF
 # 删除 Xray-core出站
 removeXrayOutbound() {
     local tag=$1
-    if [[ -f "/etc/v2ray-agent/xray/conf/${tag}.json" ]]; then
-        rm "/etc/v2ray-agent/xray/conf/${tag}.json" >/dev/null 2>&1
+    if [[ -f "${V2RAY_AGENT_BASE}/xray/conf/${tag}.json" ]]; then
+        rm "${V2RAY_AGENT_BASE}/xray/conf/${tag}.json" >/dev/null 2>&1
     fi
 }
 # 移除sing-box配置
@@ -3862,7 +3954,7 @@ initSingBoxHysteria2Config() {
     initHysteriaPort
     initHysteria2Network
 
-    cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/hysteria2.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/hysteria2.json
 {
     "inbounds": [
         {
@@ -3878,8 +3970,8 @@ initSingBoxHysteria2Config() {
                 "alpn": [
                     "h3"
                 ],
-                "certificate_path": "/etc/v2ray-agent/tls/${currentHost}.crt",
-                "key_path": "/etc/v2ray-agent/tls/${currentHost}.key"
+                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${currentHost}.crt",
+                "key_path": "${V2RAY_AGENT_BASE}/tls/${currentHost}.key"
             }
         }
     ]
@@ -3889,7 +3981,7 @@ EOF
 
 # sing-box Tuic安装
 singBoxTuicInstall() {
-    if ! echo "${currentInstallProtocolType}" | grep -qE ",0,|,1,|,2,|,3,|,4,|,5,|,6,|,9,|,10,"; then
+    if [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]]; then
         echoContent red "\n ---> 由于需要依赖证书，如安装Tuic，请先安装带有TLS标识协议"
         exit 0
     fi
@@ -3905,7 +3997,7 @@ singBoxTuicInstall() {
 
 # sing-box hy2安装
 singBoxHysteria2Install() {
-    if ! echo "${currentInstallProtocolType}" | grep -qE ",0,|,1,|,2,|,3,|,4,|,5,|,6,|,9,|,10,"; then
+    if [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]]; then
         echoContent red "\n ---> 由于需要依赖证书，如安装Hysteria2，请先安装带有TLS标识协议"
         exit 0
     fi
@@ -3921,8 +4013,8 @@ singBoxHysteria2Install() {
 
 # 合并config
 singBoxMergeConfig() {
-    rm /etc/v2ray-agent/sing-box/conf/config.json >/dev/null 2>&1
-    /etc/v2ray-agent/sing-box/sing-box merge config.json -C /etc/v2ray-agent/sing-box/conf/config/ -D /etc/v2ray-agent/sing-box/conf/ >/dev/null 2>&1
+    rm ${V2RAY_AGENT_BASE}/sing-box/conf/config.json >/dev/null 2>&1
+    ${V2RAY_AGENT_BASE}/sing-box/sing-box merge config.json -C ${V2RAY_AGENT_BASE}/sing-box/conf/config/ -D ${V2RAY_AGENT_BASE}/sing-box/conf/ >/dev/null 2>&1
 }
 
 # 初始化sing-box端口
@@ -3997,7 +4089,7 @@ initXrayConfig() {
         if [[ -n ${customUUID} ]]; then
             uuid=${customUUID}
         else
-            uuid=$(/etc/v2ray-agent/xray/xray uuid)
+            uuid=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
         fi
 
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
@@ -4010,7 +4102,7 @@ initXrayConfig() {
     if [[ -z "${addClientsStatus}" && -z "${uuid}" ]]; then
         addClientsStatus=
         echoContent red "\n ---> uuid读取错误，随机生成"
-        uuid=$(/etc/v2ray-agent/xray/xray uuid)
+        uuid=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
     fi
 
     if [[ -n "${uuid}" ]]; then
@@ -4020,12 +4112,12 @@ initXrayConfig() {
     fi
 
     # log
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/00_log.json" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/00_log.json" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/00_log.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/00_log.json
 {
   "log": {
-    "error": "/etc/v2ray-agent/xray/error.log",
+    "error": "${V2RAY_AGENT_BASE}/xray/error.log",
     "loglevel": "warning",
     "dnsLog": false
   }
@@ -4033,9 +4125,9 @@ initXrayConfig() {
 EOF
     fi
 
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/12_policy.json" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/12_policy.json" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/12_policy.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/12_policy.json
 {
   "policy": {
       "levels": {
@@ -4051,8 +4143,8 @@ EOF
 
     addXrayOutbound "z_direct_outbound"
     # dns
-    if [[ ! -f "/etc/v2ray-agent/xray/conf/11_dns.json" ]]; then
-        cat <<EOF >/etc/v2ray-agent/xray/conf/11_dns.json
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/conf/11_dns.json" ]]; then
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/11_dns.json
 {
     "dns": {
         "servers": [
@@ -4063,7 +4155,7 @@ EOF
 EOF
     fi
     # routing
-    cat <<EOF >/etc/v2ray-agent/xray/conf/09_routing.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/09_routing.json
 {
   "routing": {
     "rules": [
@@ -4087,7 +4179,7 @@ EOF
     # trojan
     if echo "${selectCustomInstallType}" | grep -q ",4," || [[ "$1" == "all" ]]; then
         fallbacksList='{"dest":31296,"xver":1},{"alpn":"h2","dest":31302,"xver":1}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/04_trojan_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json
 {
 "inbounds":[
 	{
@@ -4116,13 +4208,13 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/04_trojan_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     # VLESS_WS_TLS
     if echo "${selectCustomInstallType}" | grep -q ",1," || [[ "$1" == "all" ]]; then
         fallbacksList=${fallbacksList}',{"path":"/'${customPath}'ws","dest":31297,"xver":1}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/03_VLESS_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json
 {
 "inbounds":[
     {
@@ -4147,7 +4239,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/03_VLESS_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json >/dev/null 2>&1
     fi
     # VLESS_Reality_XHTTP_TLS
     if echo "${selectCustomInstallType}" | grep -q ",12," || [[ "$1" == "all" ]]; then
@@ -4155,7 +4247,7 @@ EOF
         initRealityClientServersName
         initRealityKey
         initRealityMldsa65
-        cat <<EOF >/etc/v2ray-agent/xray/conf/12_VLESS_XHTTP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json
 {
 "inbounds":[
     {
@@ -4196,11 +4288,11 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/12_VLESS_XHTTP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json >/dev/null 2>&1
     fi
     if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
         fallbacksList=${fallbacksList}',{"path":"/'${customPath}'vws","dest":31299,"xver":1}'
-        cat <<EOF >/etc/v2ray-agent/xray/conf/05_VMess_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json
 {
     "inbounds":[
         {
@@ -4224,11 +4316,11 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/05_VMess_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json >/dev/null 2>&1
     fi
     # VLESS_gRPC
     #    if echo "${selectCustomInstallType}" | grep -q ",5," || [[ "$1" == "all" ]]; then
-    #        cat <<EOF >/etc/v2ray-agent/xray/conf/06_VLESS_gRPC_inbounds.json
+    #        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json
     #{
     #    "inbounds":[
     #        {
@@ -4251,13 +4343,13 @@ EOF
     #}
     #EOF
     #    elif [[ -z "$3" ]]; then
-    #        rm /etc/v2ray-agent/xray/conf/06_VLESS_gRPC_inbounds.json >/dev/null 2>&1
+    #        rm ${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json >/dev/null 2>&1
     #    fi
 
     # VLESS Vision
     if echo "${selectCustomInstallType}" | grep -q ",0," || [[ "$1" == "all" ]]; then
 
-        cat <<EOF >/etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json
 {
     "inbounds":[
         {
@@ -4280,8 +4372,8 @@ EOF
               "minVersion": "1.2",
               "certificates": [
                 {
-                  "certificateFile": "/etc/v2ray-agent/tls/${domain}.crt",
-                  "keyFile": "/etc/v2ray-agent/tls/${domain}.key",
+                  "certificateFile": "${V2RAY_AGENT_BASE}/tls/${domain}.crt",
+                  "keyFile": "${V2RAY_AGENT_BASE}/tls/${domain}.key",
                   "ocspStapling": 3600
                 }
               ]
@@ -4292,7 +4384,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     # VLESS_TCP/reality
@@ -4303,7 +4395,7 @@ EOF
         initRealityClientServersName
         initRealityKey
         initRealityMldsa65
-        cat <<EOF >/etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json
 {
   "inbounds": [
     {
@@ -4386,7 +4478,7 @@ EOF
   }
 }
 EOF
-        #        cat <<EOF >/etc/v2ray-agent/xray/conf/08_VLESS_vision_gRPC_inbounds.json
+        #        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_vision_gRPC_inbounds.json
         #{
         #  "inbounds": [
         #    {
@@ -4414,8 +4506,8 @@ EOF
         #EOF
 
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
-        rm /etc/v2ray-agent/xray/conf/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
     fi
     installSniffing
     if [[ -z "$3" ]]; then
@@ -4479,7 +4571,7 @@ initSingBoxConfig() {
         if [[ -n ${customUUID} ]]; then
             uuid=${customUUID}
         else
-            uuid=$(/etc/v2ray-agent/sing-box/sing-box generate uuid)
+            uuid=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate uuid)
         fi
 
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
@@ -4492,7 +4584,7 @@ initSingBoxConfig() {
     if [[ -z "${addClientsStatus}" && -z "${uuid}" ]]; then
         addClientsStatus=
         echoContent red "\n ---> uuid读取错误，随机生成"
-        uuid=$(/etc/v2ray-agent/sing-box/sing-box generate uuid)
+        uuid=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate uuid)
     fi
 
     if [[ -n "${uuid}" ]]; then
@@ -4513,7 +4605,7 @@ initSingBoxConfig() {
         handleSingBox stop
 
         checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/02_VLESS_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json
 {
     "inbounds":[
         {
@@ -4525,15 +4617,15 @@ initSingBoxConfig() {
           "tls":{
             "server_name": "${sslDomain}",
             "enabled": true,
-            "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-            "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
           }
         }
     ]
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",1," || [[ "$1" == "all" ]]; then
@@ -4548,7 +4640,7 @@ EOF
         handleSingBox stop
         randomPathFunction
         checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/03_VLESS_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json
 {
     "inbounds":[
         {
@@ -4560,8 +4652,8 @@ EOF
           "tls":{
             "server_name": "${sslDomain}",
             "enabled": true,
-            "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-            "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
           },
           "transport": {
             "type": "ws",
@@ -4574,7 +4666,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/03_VLESS_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
@@ -4589,7 +4681,7 @@ EOF
         handleSingBox stop
         randomPathFunction
         checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/05_VMess_WS_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
 {
     "inbounds":[
         {
@@ -4601,8 +4693,8 @@ EOF
           "tls":{
             "server_name": "${sslDomain}",
             "enabled": true,
-            "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-            "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
           },
           "transport": {
             "type": "ws",
@@ -4615,7 +4707,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/05_VMess_WS_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json >/dev/null 2>&1
     fi
 
     # VLESS_Reality_Vision
@@ -4627,7 +4719,7 @@ EOF
         echo
         mapfile -t result < <(initSingBoxPort "${singBoxVLESSRealityVisionPort}")
         echoContent green "\n ---> VLESS_Reality_Vision端口：${result[-1]}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json
 {
   "inbounds": [
     {
@@ -4657,7 +4749,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",8," || [[ "$1" == "all" ]]; then
@@ -4668,7 +4760,7 @@ EOF
         echo
         mapfile -t result < <(initSingBoxPort "${singBoxVLESSRealityGRPCPort}")
         echoContent green "\n ---> VLESS_Reality_gPRC端口：${result[-1]}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json
 {
   "inbounds": [
     {
@@ -4702,7 +4794,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",6," || [[ "$1" == "all" ]]; then
@@ -4712,7 +4804,7 @@ EOF
         mapfile -t result < <(initSingBoxPort "${singBoxHysteria2Port}")
         echoContent green "\n ---> Hysteria2端口：${result[-1]}"
         initHysteria2Network
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/06_hysteria2_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json
 {
     "inbounds": [
         {
@@ -4728,15 +4820,15 @@ EOF
                 "alpn": [
                     "h3"
                 ],
-                "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-                "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
             }
         }
     ]
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/06_hysteria2_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",4," || [[ "$1" == "all" ]]; then
@@ -4745,7 +4837,7 @@ EOF
         echo
         mapfile -t result < <(initSingBoxPort "${singBoxTrojanPort}")
         echoContent green "\n ---> Trojan端口：${result[-1]}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/04_trojan_TCP_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json
 {
     "inbounds": [
         {
@@ -4756,15 +4848,15 @@ EOF
             "tls": {
                 "enabled": true,
                 "server_name":"${sslDomain}",
-                "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-                "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
             }
         }
     ]
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/04_trojan_TCP_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",9," || [[ "$1" == "all" ]]; then
@@ -4774,7 +4866,7 @@ EOF
         mapfile -t result < <(initSingBoxPort "${singBoxTuicPort}")
         echoContent green "\n ---> Tuic端口：${result[-1]}"
         initTuicProtocol
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/09_tuic_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json
 {
      "inbounds": [
         {
@@ -4790,15 +4882,15 @@ EOF
                 "alpn": [
                     "h3"
                 ],
-                "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-                "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
             }
         }
     ]
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/09_tuic_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",10," || echo "${selectCustomInstallType}" | grep -q ",11," || [[ "$1" == "all" ]]; then
@@ -4811,7 +4903,7 @@ EOF
         echo
         mapfile -t result < <(initSingBoxPort "${singBoxAnyTLSPort}")
         echoContent green "\n ---> AnyTLS端口：${result[-1]}"
-        cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/13_anytls_inbounds.json
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/13_anytls_inbounds.json
 {
     "inbounds": [
         {
@@ -4823,15 +4915,15 @@ EOF
             "tls": {
                 "enabled": true,
                 "server_name":"${sslDomain}",
-                "certificate_path": "/etc/v2ray-agent/tls/${sslDomain}.crt",
-                "key_path": "/etc/v2ray-agent/tls/${sslDomain}.key"
+                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
             }
         }
     ]
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm /etc/v2ray-agent/sing-box/conf/config/13_anytls_inbounds.json >/dev/null 2>&1
+        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/13_anytls_inbounds.json >/dev/null 2>&1
     fi
 
     if [[ -z "$3" ]]; then
@@ -4856,7 +4948,7 @@ EOF
 }
 # 初始化 sing-box订阅配置
 initSubscribeLocalConfig() {
-    rm -rf /etc/v2ray-agent/subscribe_local/sing-box/*
+    rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/sing-box/*
 }
 # 通用
 defaultBase64Code() {
@@ -4868,8 +4960,8 @@ defaultBase64Code() {
     local path=$6
     local user=
     user=$(echo "${email}" | awk -F "[-]" '{print $1}')
-    if [[ ! -f "/etc/v2ray-agent/subscribe_local/sing-box/${user}" ]]; then
-        echo [] >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+    if [[ ! -f "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}" ]]; then
+        echo [] >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
     fi
     local singBoxSubscribeLocalConfig=
     if [[ "${type}" == "vlesstcp" ]]; then
@@ -4879,10 +4971,10 @@ defaultBase64Code() {
 
         echoContent yellow " ---> 格式化明文(VLESS+TCP+TLS_Vision)"
         echoContent green "协议类型:VLESS，地址:${currentHost}，端口:${port}，用户ID:${id}，安全:tls，client-fingerprint: chrome，传输方式:tcp，flow:xtls-rprx-vision，账户名:${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${currentHost}:${port}?encryption=none&security=tls&type=tcp&host=${currentHost}&fp=chrome&headerType=none&sni=${currentHost}&flow=xtls-rprx-vision#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${currentHost}
@@ -4894,8 +4986,8 @@ EOF
     flow: xtls-rprx-vision
     client-fingerprint: chrome
 EOF
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"${currentHost}\",\"server_port\":${port},\"uuid\":\"${id}\",\"flow\":\"xtls-rprx-vision\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"xudp\"}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"${currentHost}\",\"server_port\":${port},\"uuid\":\"${id}\",\"flow\":\"xtls-rprx-vision\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"xudp\"}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 VLESS(VLESS+TCP+TLS_Vision)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40${currentHost}%3A${port}%3Fencryption%3Dnone%26fp%3Dchrome%26security%3Dtls%26type%3Dtcp%26${currentHost}%3D${currentHost}%26headerType%3Dnone%26sni%3D${currentHost}%26flow%3Dxtls-rprx-vision%23${email}\n"
@@ -4910,10 +5002,10 @@ EOF
         echoContent green "    vmess://${qrCodeBase64Default}\n"
         echoContent yellow " ---> 二维码 vmess(VMess+WS+TLS)"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vmess://${qrCodeBase64Default}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vmess
     server: ${add}
@@ -4931,9 +5023,9 @@ EOF
       headers:
         Host: ${currentHost}
 EOF
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vmess\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"alter_id\":0,\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"packetaddr\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vmess\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"alter_id\":0,\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"packetaddr\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
 
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vmess://${qrCodeBase64Default}\n"
 
@@ -4945,10 +5037,10 @@ EOF
         echoContent yellow " ---> 格式化明文(VLESS+WS+TLS)"
         echoContent green "    协议类型:VLESS，地址:${add}，伪装域名/SNI:${currentHost}，端口:${port}，client-fingerprint: chrome,用户ID:${id}，安全:tls，传输方式:ws，路径:${path}，账户名:${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${add}:${port}?encryption=none&security=tls&type=ws&host=${currentHost}&sni=${currentHost}&fp=chrome&path=${path}#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${add}
@@ -4965,8 +5057,8 @@ EOF
         Host: ${currentHost}
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"multiplex\":{\"enabled\":false,\"protocol\":\"smux\",\"max_streams\":32},\"packet_encoding\":\"xudp\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"headers\":{\"Host\":\"${currentHost}\"}}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"multiplex\":{\"enabled\":false,\"protocol\":\"smux\",\"max_streams\":32},\"packet_encoding\":\"xudp\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"headers\":{\"Host\":\"${currentHost}\"}}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 VLESS(VLESS+WS+TLS)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40${add}%3A${port}%3Fencryption%3Dnone%26security%3Dtls%26type%3Dws%26host%3D${currentHost}%26fp%3Dchrome%26sni%3D${currentHost}%26path%3D${path}%23${email}"
@@ -4978,11 +5070,11 @@ EOF
 
         echoContent yellow " ---> 格式化明文(VLESS+reality+XHTTP)"
         echoContent green "协议类型:VLESS reality，地址:${add}，publicKey:${currentRealityXHTTPPublicKey}，shortId: ${realityShortId},serverNames：${xrayVLESSRealityXHTTPServerName}，端口:${port}，路径：${path}，SNI:${xrayVLESSRealityXHTTPServerName}，伪装域名:${xrayVLESSRealityXHTTPServerName}，用户ID:${id}，传输方式:xhttp，账户名:${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${add}:${port}?encryption=none&security=reality&type=xhttp&sni=${xrayVLESSRealityXHTTPServerName}&fp=chrome&path=${path}&pbk=${currentRealityXHTTPPublicKey}&sid=${realityShortId}#${email}
 EOF
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${add}
@@ -5016,10 +5108,10 @@ EOF
         echoContent yellow " ---> 格式化明文(VLESS+gRPC+TLS)"
         echoContent green "    协议类型:VLESS，地址:${add}，伪装域名/SNI:${currentHost}，端口:${port}，用户ID:${id}，安全:tls，传输方式:gRPC，alpn:h2，client-fingerprint: chrome,serviceName:${currentPath}grpc，账户名:${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@${add}:${port}?encryption=none&security=tls&type=grpc&host=${currentHost}&path=${currentPath}grpc&serviceName=${currentPath}grpc&fp=chrome&alpn=h2&sni=${currentHost}#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: ${add}
@@ -5034,8 +5126,8 @@ EOF
       grpc-service-name: ${currentPath}grpc
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"vless\",\"server\": \"${add}\",\"server_port\": ${port},\"uuid\": \"${id}\",\"tls\": {  \"enabled\": true,  \"server_name\": \"${currentHost}\",  \"utls\": {    \"enabled\": true,    \"fingerprint\": \"chrome\"  }},\"packet_encoding\": \"xudp\",\"transport\": {  \"type\": \"grpc\",  \"service_name\": \"${currentPath}grpc\"}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"vless\",\"server\": \"${add}\",\"server_port\": ${port},\"uuid\": \"${id}\",\"tls\": {  \"enabled\": true,  \"server_name\": \"${currentHost}\",  \"utls\": {    \"enabled\": true,    \"fingerprint\": \"chrome\"  }},\"packet_encoding\": \"xudp\",\"transport\": {  \"type\": \"grpc\",  \"service_name\": \"${currentPath}grpc\"}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 VLESS(VLESS+gRPC+TLS)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40${add}%3A${port}%3Fencryption%3Dnone%26security%3Dtls%26type%3Dgrpc%26host%3D${currentHost}%26serviceName%3D${currentPath}grpc%26fp%3Dchrome%26path%3D${currentPath}grpc%26sni%3D${currentHost}%26alpn%3Dh2%23${email}"
@@ -5045,11 +5137,11 @@ EOF
         echoContent yellow " ---> Trojan(TLS)"
         echoContent green "    trojan://${id}@${currentHost}:${port}?peer=${currentHost}&fp=chrome&sni=${currentHost}&alpn=http/1.1#${currentHost}_Trojan\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 trojan://${id}@${currentHost}:${port}?peer=${currentHost}&fp=chrome&sni=${currentHost}&alpn=http/1.1#${email}_Trojan
 EOF
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: trojan
     server: ${currentHost}
@@ -5059,8 +5151,8 @@ EOF
     udp: true
     sni: ${currentHost}
 EOF
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"trojan\",\"server\":\"${currentHost}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"alpn\":[\"http/1.1\"],\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"trojan\",\"server\":\"${currentHost}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"alpn\":[\"http/1.1\"],\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Trojan(TLS)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=trojan%3a%2f%2f${id}%40${currentHost}%3a${port}%3fpeer%3d${currentHost}%26fp%3Dchrome%26sni%3d${currentHost}%26alpn%3Dhttp/1.1%23${email}\n"
@@ -5070,10 +5162,10 @@ EOF
 
         echoContent yellow " ---> Trojan gRPC(TLS)"
         echoContent green "    trojan://${id}@${add}:${port}?encryption=none&peer=${currentHost}&fp=chrome&security=tls&type=grpc&sni=${currentHost}&alpn=h2&path=${currentPath}trojangrpc&serviceName=${currentPath}trojangrpc#${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 trojan://${id}@${add}:${port}?encryption=none&peer=${currentHost}&security=tls&type=grpc&fp=chrome&sni=${currentHost}&alpn=h2&path=${currentPath}trojangrpc&serviceName=${currentPath}trojangrpc#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     server: ${add}
     port: ${port}
@@ -5086,8 +5178,8 @@ EOF
       grpc-service-name: ${currentPath}trojangrpc
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"trojan\",\"server\":\"${add}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"insecure\":true,\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"transport\":{\"type\":\"grpc\",\"service_name\":\"${currentPath}trojangrpc\",\"idle_timeout\":\"15s\",\"ping_timeout\":\"15s\",\"permit_without_stream\":false},\"multiplex\":{\"enabled\":false,\"protocol\":\"smux\",\"max_streams\":32}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"trojan\",\"server\":\"${add}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"insecure\":true,\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"transport\":{\"type\":\"grpc\",\"service_name\":\"${currentPath}trojangrpc\",\"idle_timeout\":\"15s\",\"ping_timeout\":\"15s\",\"permit_without_stream\":false},\"multiplex\":{\"enabled\":false,\"protocol\":\"smux\",\"max_streams\":32}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Trojan gRPC(TLS)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=trojan%3a%2f%2f${id}%40${add}%3a${port}%3Fencryption%3Dnone%26fp%3Dchrome%26security%3Dtls%26peer%3d${currentHost}%26type%3Dgrpc%26sni%3d${currentHost}%26path%3D${currentPath}trojangrpc%26alpn%3Dh2%26serviceName%3D${currentPath}trojangrpc%23${email}\n"
@@ -5104,13 +5196,13 @@ EOF
         fi
 
         echoContent green "    hysteria2://${id}@${currentHost}:${singBoxHysteria2Port}?${multiPort}peer=${currentHost}&insecure=0&sni=${currentHost}&alpn=h3#${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 hysteria2://${id}@${currentHost}:${singBoxHysteria2Port}?${multiPort}peer=${currentHost}&insecure=0&sni=${currentHost}&alpn=h3#${email}
 EOF
         echoContent yellow " ---> v2rayN(hysteria+TLS)"
         echo "{\"server\": \"${currentHost}:${port}\",\"socks5\": { \"listen\": \"127.0.0.1:7798\", \"timeout\": 300},\"auth\":\"${id}\",\"tls\":{\"sni\":\"${currentHost}\"}}" | jq
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: hysteria2
     server: ${currentHost}
@@ -5123,8 +5215,8 @@ EOF
     down: "${hysteria2ClientDownloadSpeed} Mbps"
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"hysteria2\",\"server\":\"${currentHost}\",\"server_port\":${singBoxHysteria2Port},\"up_mbps\":${hysteria2ClientUploadSpeed},\"down_mbps\":${hysteria2ClientDownloadSpeed},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"alpn\":[\"h3\"]}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"hysteria2\",\"server\":\"${currentHost}\",\"server_port\":${singBoxHysteria2Port},\"up_mbps\":${hysteria2ClientUploadSpeed},\"down_mbps\":${hysteria2ClientDownloadSpeed},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"alpn\":[\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Hysteria2(TLS)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=hysteria2%3A%2F%2F${id}%40${currentHost}%3A${singBoxHysteria2Port}%3F${multiPortEncode}peer%3D${currentHost}%26insecure%3D0%26sni%3D${currentHost}%26alpn%3Dh3%23${email}\n"
@@ -5143,10 +5235,10 @@ EOF
 
         echoContent yellow " ---> 格式化明文(VLESS+reality+uTLS+Vision)"
         echoContent green "协议类型:VLESS reality，地址:$(getPublicIP)，publicKey:${publicKey}，shortId: ${realityShortId}，pqv=${realityMldsa65Verify}，serverNames：${realityServerName}，端口:${port}，用户ID:${id}，传输方式:tcp，账户名:${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@$(getPublicIP):${port}?encryption=none&security=reality&pqv=${realityMldsa65Verify}&type=tcp&sni=${realityServerName}&fp=chrome&pbk=${publicKey}&sid=${realityShortId}&flow=xtls-rprx-vision#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: $(getPublicIP)
@@ -5163,8 +5255,8 @@ EOF
     client-fingerprint: chrome
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"$(getPublicIP)\",\"server_port\":${port},\"uuid\":\"${id}\",\"flow\":\"xtls-rprx-vision\",\"tls\":{\"enabled\":true,\"server_name\":\"${realityServerName}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"},\"reality\":{\"enabled\":true,\"public_key\":\"${publicKey}\",\"short_id\":\"${realityShortId}\"}},\"packet_encoding\":\"xudp\"}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"$(getPublicIP)\",\"server_port\":${port},\"uuid\":\"${id}\",\"flow\":\"xtls-rprx-vision\",\"tls\":{\"enabled\":true,\"server_name\":\"${realityServerName}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"},\"reality\":{\"enabled\":true,\"public_key\":\"${publicKey}\",\"short_id\":\"${realityShortId}\"}},\"packet_encoding\":\"xudp\"}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 VLESS(VLESS+reality+uTLS+Vision)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40$(getPublicIP)%3A${port}%3Fencryption%3Dnone%26security%3Dreality%26type%3Dtcp%26sni%3D${realityServerName}%26fp%3Dchrome%26pbk%3D${publicKey}%26sid%3D${realityShortId}%26flow%3Dxtls-rprx-vision%23${email}\n"
@@ -5186,10 +5278,10 @@ EOF
         echoContent yellow " ---> 格式化明文(VLESS+reality+uTLS+gRPC)"
         # pqv=${realityMldsa65Verify}，
         echoContent green "协议类型:VLESS reality，serviceName:grpc，地址:$(getPublicIP)，publicKey:${publicKey}，shortId: ${realityShortId}，serverNames：${realityServerName}，端口:${port}，用户ID:${id}，传输方式:gRPC，client-fingerprint：chrome，账户名:${email}\n"
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 vless://${id}@$(getPublicIP):${port}?encryption=none&security=reality&pqv=${realityMldsa65Verify}&type=grpc&sni=${realityServerName}&fp=chrome&pbk=${publicKey}&sid=${realityShortId}&path=grpc&serviceName=grpc#${email}
 EOF
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: vless
     server: $(getPublicIP)
@@ -5207,8 +5299,8 @@ EOF
     client-fingerprint: chrome
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"$(getPublicIP)\",\"server_port\":${port},\"uuid\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${realityServerName}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"},\"reality\":{\"enabled\":true,\"public_key\":\"${publicKey}\",\"short_id\":\"${realityShortId}\"}},\"packet_encoding\":\"xudp\",\"transport\":{\"type\":\"grpc\",\"service_name\":\"grpc\"}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vless\",\"server\":\"$(getPublicIP)\",\"server_port\":${port},\"uuid\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${realityServerName}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"},\"reality\":{\"enabled\":true,\"public_key\":\"${publicKey}\",\"short_id\":\"${realityShortId}\"}},\"packet_encoding\":\"xudp\",\"transport\":{\"type\":\"grpc\",\"service_name\":\"grpc\"}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 VLESS(VLESS+reality+uTLS+gRPC)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40$(getPublicIP)%3A${port}%3Fencryption%3Dnone%26security%3Dreality%26type%3Dgrpc%26sni%3D${realityServerName}%26fp%3Dchrome%26pbk%3D${publicKey}%26sid%3D${realityShortId}%26path%3Dgrpc%26serviceName%3Dgrpc%23${email}\n"
@@ -5227,13 +5319,13 @@ EOF
         echoContent yellow " ---> 格式化明文(Tuic+TLS)"
         echoContent green "    协议类型:Tuic,地址:${currentHost},端口：${port},uuid：${tuicUUID},password：${tuicPassword},congestion-controller:${tuicAlgorithm},alpn: h3,账户名:${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 tuic://${tuicUUID}:${tuicPassword}@${currentHost}:${port}?congestion_control=${tuicAlgorithm}&alpn=h3&sni=${currentHost}&udp_relay_mode=quic&allow_insecure=0#${email}
 EOF
         echoContent yellow " ---> v2rayN(Tuic+TLS)"
         echo "{\"relay\": {\"server\": \"${currentHost}:${port}\",\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"ip\": \"${currentHost}\",\"congestion_control\": \"${tuicAlgorithm}\",\"alpn\": [\"h3\"]},\"local\": {\"server\": \"127.0.0.1:7798\"},\"log_level\": \"warn\"}" | jq
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/clashMeta/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     server: ${currentHost}
     type: tuic
@@ -5248,8 +5340,8 @@ EOF
     sni: ${currentHost}
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"tuic\",\"server\": \"${currentHost}\",\"server_port\": ${port},\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"congestion_control\": \"${tuicAlgorithm}\",\"tls\": {\"enabled\": true,\"server_name\": \"${currentHost}\",\"alpn\": [\"h3\"]}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"tuic\",\"server\": \"${currentHost}\",\"server_port\": ${port},\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"congestion_control\": \"${tuicAlgorithm}\",\"tls\": {\"enabled\": true,\"server_name\": \"${currentHost}\",\"alpn\": [\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Tuic"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=tuic%3A%2F%2F${tuicUUID}%3A${tuicPassword}%40${currentHost}%3A${port}%3Fcongestion_control%3D${tuicAlgorithm}%26alpn%3Dh3%26sni%3D${currentHost}%26udp_relay_mode%3Dquic%26allow_insecure%3D0%23${email}\n"
@@ -5269,12 +5361,12 @@ EOF
         echoContent yellow " ---> 格式化明文(AnyTLS)"
         echoContent green "协议类型:AnyTLS，地址:${currentHost}，端口:${port}，密码:${id}，SNI:${currentHost}，账户名:${email}\n"
 
-        cat <<EOF >>"/etc/v2ray-agent/subscribe_local/default/${user}"
+        cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
 anytls://${id}@${currentHost}:${port}?security=tls&sni=${currentHost}&fp=chrome#${email}
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"anytls\",\"server\":\"${currentHost}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "/etc/v2ray-agent/subscribe_local/sing-box/${user}")
-        echo "${singBoxSubscribeLocalConfig}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${user}"
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"anytls\",\"server\":\"${currentHost}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 AnyTLS"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=anytls%3A%2F%2F${id}%40${currentHost}%3A${port}%3Fsecurity%3Dtls%26sni%3D${currentHost}%26fp%3Dchrome%23${email}\n"
@@ -5285,8 +5377,8 @@ EOF
 addUser() {
     read -r -p "请输入要添加的用户数量:" userNum
     echo
-    if [[ -z ${userNum} || ${userNum} -le 0 ]]; then
-        echoContent red " ---> 输入有误，请重新输入"
+    if [[ -z "${userNum}" ]] || ! echo "${userNum}" | grep -qE '^[0-9]+$' || [[ "${userNum}" -le 0 ]]; then
+        echoContent red " ---> 输入有误，请输入正整数"
         exit 0
     fi
     local userConfig=
@@ -5308,7 +5400,7 @@ addUser() {
         email=${currentCustomEmail}
 
         # VLESS TCP
-        if echo "${currentInstallProtocolType}" | grep -q ",0,"; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 0 "${uuid}" "${email}")
@@ -5320,7 +5412,7 @@ addUser() {
         fi
 
         # VLESS WS
-        if echo "${currentInstallProtocolType}" | grep -q ",1,"; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 1 "${uuid}" "${email}")
@@ -5333,7 +5425,7 @@ addUser() {
         fi
 
         # trojan grpc
-        if echo "${currentInstallProtocolType}" | grep -q ",2,"; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 2 "${uuid}" "${email}")
@@ -5345,7 +5437,7 @@ addUser() {
             echo "${clients}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
         fi
         # VMess WS
-        if echo "${currentInstallProtocolType}" | grep -q ",3,"; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 3 "${uuid}" "${email}")
@@ -5357,7 +5449,7 @@ addUser() {
             echo "${clients}" | jq . >${configPath}05_VMess_WS_inbounds.json
         fi
         # trojan tcp
-        if echo "${currentInstallProtocolType}" | grep -q ",4,"; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 4 "${uuid}" "${email}")
@@ -5369,7 +5461,7 @@ addUser() {
         fi
 
         # vless grpc
-        if echo "${currentInstallProtocolType}" | grep -q ",5,"; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 5 "${uuid}" "${email}")
@@ -5381,7 +5473,7 @@ addUser() {
         fi
 
         # vless reality vision
-        if echo "${currentInstallProtocolType}" | grep -q ",7,"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             local clients=
             local realityUserConfig=
             if [[ "${coreInstallType}" == "1" ]]; then
@@ -5396,7 +5488,7 @@ addUser() {
         fi
 
         # vless reality grpc
-        if echo "${currentInstallProtocolType}" | grep -q ",8,"; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 8 "${uuid}" "${email}")
@@ -5408,7 +5500,7 @@ addUser() {
         fi
 
         # hysteria2
-        if echo ${currentInstallProtocolType} | grep -q ",6,"; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             local clients=
 
             if [[ "${coreInstallType}" == "1" ]]; then
@@ -5422,7 +5514,7 @@ addUser() {
         fi
 
         # tuic
-        if echo ${currentInstallProtocolType} | grep -q ",9,"; then
+        if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             local clients=
             if [[ "${coreInstallType}" == "1" ]]; then
                 clients=$(initXrayClients 9 "${uuid}" "${email}")
@@ -5436,7 +5528,7 @@ addUser() {
         fi
         # naive and VMess HTTPUpgrade user management removed
         # anytls
-        if echo "${currentInstallProtocolType}" | grep -q ",13,"; then
+        if [[ "${currentInstallProtocolType}" == *,13,* ]]; then
             local clients=
             clients=$(initSingBoxClients 13 "${uuid}" "${email}")
 
@@ -5476,65 +5568,65 @@ removeUser() {
 
     if [[ -n "${delUserIndex}" ]]; then
 
-        if echo ${currentInstallProtocolType} | grep -q ",0,"; then
+        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
             local vlessVision
             vlessVision=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}02_VLESS_TCP_inbounds.json)
             echo "${vlessVision}" | jq . >${configPath}02_VLESS_TCP_inbounds.json
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",1,"; then
+        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
             local vlessWSResult
             vlessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}03_VLESS_WS_inbounds.json)
             echo "${vlessWSResult}" | jq . >${configPath}03_VLESS_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",2,"; then
+        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
             local trojangRPCUsers
             trojangRPCUsers=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}04_trojan_gRPC_inbounds.json)
             echo "${trojangRPCUsers}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",3,"; then
+        if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local vmessWSResult
             vmessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}05_VMess_WS_inbounds.json)
             echo "${vmessWSResult}" | jq . >${configPath}05_VMess_WS_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",5,"; then
+        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
             local vlessGRPCResult
             vlessGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}06_VLESS_gRPC_inbounds.json)
             echo "${vlessGRPCResult}" | jq . >${configPath}06_VLESS_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",4,"; then
+        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
             local trojanTCPResult
             trojanTCPResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}04_trojan_TCP_inbounds.json)
             echo "${trojanTCPResult}" | jq . >${configPath}04_trojan_TCP_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",6,"; then
+        if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             local hysteriaResult
             hysteriaResult=$(jq -r 'del(.inbounds[0].users['"${delUserIndex}"'])' "${singBoxConfigPath}06_hysteria2_inbounds.json")
             echo "${hysteriaResult}" | jq . >"${singBoxConfigPath}06_hysteria2_inbounds.json"
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",7,"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             local vlessRealityResult
             vlessRealityResult=$(jq -r 'del(.inbounds[1].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}07_VLESS_vision_reality_inbounds.json)
             echo "${vlessRealityResult}" | jq . >${configPath}07_VLESS_vision_reality_inbounds.json
         fi
-        if echo ${currentInstallProtocolType} | grep -q ",8,"; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             local vlessRealityGRPCResult
             vlessRealityGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}08_VLESS_vision_gRPC_inbounds.json)
             echo "${vlessRealityGRPCResult}" | jq . >${configPath}08_VLESS_vision_gRPC_inbounds.json
         fi
 
-        if echo ${currentInstallProtocolType} | grep -q ",9,"; then
+        if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             local tuicResult
             tuicResult=$(jq -r 'del(.inbounds[0].users['"${delUserIndex}"'])' "${singBoxConfigPath}09_tuic_inbounds.json")
             echo "${tuicResult}" | jq . >"${singBoxConfigPath}09_tuic_inbounds.json"
         fi
         # protocol 10 and 11 user deletion removed
         # AnyTLS
-        if echo ${currentInstallProtocolType} | grep -q ",13,"; then
+        if [[ "${currentInstallProtocolType}" == *,13,* ]]; then
             local anyTLSResult
             anyTLSResult=$(jq -r 'del(.inbounds[0].users['"${delUserIndex}"'])' "${singBoxConfigPath}13_anytls_inbounds.json")
             echo "${anyTLSResult}" | jq . >"${singBoxConfigPath}13_anytls_inbounds.json"
@@ -5551,14 +5643,14 @@ removeUser() {
 updateV2RayAgent() {
     echoContent skyBlue "\n进度  $1/${totalProgress} : 更新v2ray-agent脚本"
     if [[ "${release}" == "alpine" ]]; then
-        wget -c -q -P /etc/v2ray-agent/ -N --no-check-certificate "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
+        wget -c -q -P ${V2RAY_AGENT_BASE}/ -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
     else
-        wget -c -q "${wgetShowProgressStatus}" -P /etc/v2ray-agent/ -N --no-check-certificate "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
+        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/ -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
     fi
 
-    sudo chmod 700 /etc/v2ray-agent/install.sh
+    sudo chmod 700 ${V2RAY_AGENT_BASE}/install.sh
     local version
-    version=$(grep '当前版本：v' "/etc/v2ray-agent/install.sh" | awk -F "[v]" '{print $2}' | tail -n +2 | head -n 1 | awk -F "[\"]" '{print $1}')
+    version=$(grep '当前版本：v' "${V2RAY_AGENT_BASE}/install.sh" | awk -F "[v]" '{print $2}' | tail -n +2 | head -n 1 | awk -F "[\"]" '{print $1}')
 
     echoContent green "\n ---> 更新完毕"
     echoContent yellow " ---> 请手动执行[vasma]打开脚本"
@@ -5572,6 +5664,8 @@ updateV2RayAgent() {
 # 防火墙
 handleFirewall() {
     if systemctl status ufw 2>/dev/null | grep -q "active (exited)" && [[ "$1" == "stop" ]]; then
+        # 备份防火墙规则
+        ufw status verbose >"${V2RAY_AGENT_BASE}/backup_ufw_rules_$(date +%Y%m%d%H%M%S).txt" 2>/dev/null
         systemctl stop ufw >/dev/null 2>&1
         systemctl disable ufw >/dev/null 2>&1
         echoContent green " ---> ufw关闭成功"
@@ -5579,6 +5673,8 @@ handleFirewall() {
     fi
 
     if systemctl status firewalld 2>/dev/null | grep -q "active (running)" && [[ "$1" == "stop" ]]; then
+        # 备份防火墙规则
+        firewall-cmd --list-all >"${V2RAY_AGENT_BASE}/backup_firewalld_rules_$(date +%Y%m%d%H%M%S).txt" 2>/dev/null
         systemctl stop firewalld >/dev/null 2>&1
         systemctl disable firewalld >/dev/null 2>&1
         echoContent green " ---> firewalld关闭成功"
@@ -5594,7 +5690,19 @@ bbrInstall() {
     echoContent red "=============================================================="
     read -r -p "请选择:" installBBRStatus
     if [[ "${installBBRStatus}" == "1" ]]; then
-        wget -O tcpx.sh "https://github.com/ylx2016/Linux-NetSpeed/raw/master/tcpx.sh" && chmod +x tcpx.sh && ./tcpx.sh
+        wget -O tcpx.sh "https://github.com/ylx2016/Linux-NetSpeed/raw/master/tcpx.sh"
+        if [[ ! -f "tcpx.sh" ]] || [[ ! -s "tcpx.sh" ]]; then
+            echoContent red " ---> BBR脚本下载失败，请检查网络后重试"
+            rm -f tcpx.sh
+            return
+        fi
+        # 检查下载的是否为有效shell脚本
+        if ! head -1 tcpx.sh | grep -q "#!/"; then
+            echoContent red " ---> BBR脚本校验失败（非有效脚本文件），可能下载被篡改"
+            rm -f tcpx.sh
+            return
+        fi
+        chmod +x tcpx.sh && ./tcpx.sh
     else
         menu
     fi
@@ -5681,13 +5789,13 @@ EOF
         tail -f "${configPathLog}error.log"
         ;;
     4)
-        if [[ ! -f "/etc/v2ray-agent/crontab_tls.log" ]]; then
-            touch /etc/v2ray-agent/crontab_tls.log
+        if [[ ! -f "${V2RAY_AGENT_BASE}/crontab_tls.log" ]]; then
+            touch ${V2RAY_AGENT_BASE}/crontab_tls.log
         fi
-        tail -n 100 /etc/v2ray-agent/crontab_tls.log
+        tail -n 100 ${V2RAY_AGENT_BASE}/crontab_tls.log
         ;;
     5)
-        tail -n 100 /etc/v2ray-agent/tls/acme.log
+        tail -n 100 ${V2RAY_AGENT_BASE}/tls/acme.log
         ;;
     6)
         echo >"${configPathLog}access.log"
@@ -5699,12 +5807,12 @@ EOF
 # 脚本快捷方式
 aliasInstall() {
 
-    if [[ -f "$HOME/install.sh" ]] && [[ -d "/etc/v2ray-agent" ]] && grep <"$HOME/install.sh" -q "作者:mack-a"; then
-        mv "$HOME/install.sh" /etc/v2ray-agent/install.sh
+    if [[ -f "$HOME/install.sh" ]] && [[ -d "${V2RAY_AGENT_BASE}" ]] && grep <"$HOME/install.sh" -q "作者:mack-a"; then
+        mv "$HOME/install.sh" ${V2RAY_AGENT_BASE}/install.sh
         local vasmaType=
         if [[ -d "/usr/bin/" ]]; then
             if [[ ! -f "/usr/bin/vasma" ]]; then
-                ln -s /etc/v2ray-agent/install.sh /usr/bin/vasma
+                ln -s ${V2RAY_AGENT_BASE}/install.sh /usr/bin/vasma
                 chmod 700 /usr/bin/vasma
                 vasmaType=true
             fi
@@ -5712,7 +5820,7 @@ aliasInstall() {
             rm -rf "$HOME/install.sh"
         elif [[ -d "/usr/sbin" ]]; then
             if [[ ! -f "/usr/sbin/vasma" ]]; then
-                ln -s /etc/v2ray-agent/install.sh /usr/sbin/vasma
+                ln -s ${V2RAY_AGENT_BASE}/install.sh /usr/sbin/vasma
                 chmod 700 /usr/sbin/vasma
                 vasmaType=true
             fi
@@ -5974,6 +6082,12 @@ blacklist() {
         echoContent yellow "4.如果域名在预定义域名列表中存在则使用 geosite:xx，如果不存在则默认使用输入的域名"
         echoContent yellow "5.添加规则为增量配置，不会删除之前设置的内容\n"
         read -r -p "请按照上面示例录入域名:" domainList
+        # 输入验证：只允许字母、数字、点、逗号、连字符和通配符
+        if [[ -n "${domainList}" ]] && ! echo "${domainList}" | grep -qE '^[a-zA-Z0-9.*,\-]+$'; then
+            echoContent red " ---> 输入格式不合法，仅允许域名/IP格式（字母、数字、点、逗号、连字符）"
+            blacklist
+            return
+        fi
         if [[ "${coreInstallType}" == "1" ]]; then
             addXrayRouting blackhole_out outboundTag "${domainList}"
             addXrayOutbound blackhole_out
@@ -6248,7 +6362,7 @@ if echo "${routingRule}" | grep -qF "${line}"; then
                 echoContent yellow " ---> ${line}已存在，跳过"
         else
             local matchedRuleValue
-            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+            matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
             routingRule=$(echo "${routingRule}" | jq -r --arg rule "${matchedRuleValue}" '.domain += [$rule]')
         fi
     done < <(echo "${domain}" | tr ',' '\n')
@@ -6432,22 +6546,22 @@ installSniffing() {
 
 # 读取第三方warp配置
 readConfigWarpReg() {
-    if [[ ! -f "/etc/v2ray-agent/warp/config" ]]; then
-        /etc/v2ray-agent/warp/warp-reg >/etc/v2ray-agent/warp/config
+    if [[ ! -f "${V2RAY_AGENT_BASE}/warp/config" ]]; then
+        ${V2RAY_AGENT_BASE}/warp/warp-reg >${V2RAY_AGENT_BASE}/warp/config
     fi
 
-    secretKeyWarpReg=$(grep <"/etc/v2ray-agent/warp/config" private_key | awk '{print $2}')
+    secretKeyWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" private_key | awk '{print $2}')
 
-    addressWarpReg=$(grep <"/etc/v2ray-agent/warp/config" v6 | awk '{print $2}')
+    addressWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" v6 | awk '{print $2}')
 
-    publicKeyWarpReg=$(grep <"/etc/v2ray-agent/warp/config" public_key | awk '{print $2}')
+    publicKeyWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" public_key | awk '{print $2}')
 
-    reservedWarpReg=$(grep <"/etc/v2ray-agent/warp/config" reserved | awk -F "[:]" '{print $2}')
+    reservedWarpReg=$(grep <"${V2RAY_AGENT_BASE}/warp/config" reserved | awk -F "[:]" '{print $2}')
 
 }
 # 安装warp-reg工具
 installWarpReg() {
-    if [[ ! -f "/etc/v2ray-agent/warp/warp-reg" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/warp/warp-reg" ]]; then
         echo
         echoContent yellow "# 注意事项"
         echoContent yellow "# 依赖第三方程序，请熟知其中风险"
@@ -6457,8 +6571,21 @@ installWarpReg() {
 
         if [[ "${installWarpRegStatus}" == "y" ]]; then
 
-            curl -sLo /etc/v2ray-agent/warp/warp-reg "https://github.com/badafans/warp-reg/releases/download/v1.0/${warpRegCoreCPUVendor}"
-            chmod 755 /etc/v2ray-agent/warp/warp-reg
+            curl -sLo ${V2RAY_AGENT_BASE}/warp/warp-reg "https://github.com/badafans/warp-reg/releases/download/v1.0/${warpRegCoreCPUVendor}"
+            if [[ ! -f "${V2RAY_AGENT_BASE}/warp/warp-reg" ]] || [[ ! -s "${V2RAY_AGENT_BASE}/warp/warp-reg" ]]; then
+                echoContent red " ---> warp-reg下载失败，请检查网络后重试"
+                rm -f ${V2RAY_AGENT_BASE}/warp/warp-reg
+                exit 0
+            fi
+            # 基本文件完整性检查
+            if file ${V2RAY_AGENT_BASE}/warp/warp-reg | grep -q "ELF"; then
+                chmod 755 ${V2RAY_AGENT_BASE}/warp/warp-reg
+                echoContent green " ---> warp-reg安装成功"
+            else
+                echoContent red " ---> warp-reg文件校验失败（非有效可执行文件），可能下载被篡改"
+                rm -f ${V2RAY_AGENT_BASE}/warp/warp-reg
+                exit 0
+            fi
 
         else
             echoContent yellow " ---> 放弃安装"
@@ -6531,11 +6658,11 @@ unInstallWireGuard() {
 
         if [[ "${type}" == "IPv4" ]]; then
             if [[ ! -f "${configPath}wireguard_out_IPv6.json" ]]; then
-                rm -rf /etc/v2ray-agent/warp/config >/dev/null 2>&1
+                rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
             fi
         elif [[ "${type}" == "IPv6" ]]; then
             if [[ ! -f "${configPath}wireguard_out_IPv4.json" ]]; then
-                rm -rf /etc/v2ray-agent/warp/config >/dev/null 2>&1
+                rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
             fi
         fi
     fi
@@ -6543,7 +6670,7 @@ unInstallWireGuard() {
     if [[ -n "${singBoxConfigPath}" ]]; then
         if [[ ! -f "${singBoxConfigPath}wireguard_endpoints_IPv6_route.json" && ! -f "${singBoxConfigPath}wireguard_endpoints_IPv4_route.json" ]]; then
             rm "${singBoxConfigPath}wireguard_outbound.json" >/dev/null 2>&1
-            rm -rf /etc/v2ray-agent/warp/config >/dev/null 2>&1
+            rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
         fi
     fi
 }
@@ -7131,14 +7258,15 @@ setSocks5Inbound() {
     read -r -p 'UUID:' socks5RoutingUUID
     if [[ -z "${socks5RoutingUUID}" ]]; then
         if [[ "${coreInstallType}" == "1" ]]; then
-            socks5RoutingUUID=$(/etc/v2ray-agent/xray/xray uuid)
+            socks5RoutingUUID=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
         elif [[ -n "${singBoxConfigPath}" ]]; then
-            socks5RoutingUUID=$(/etc/v2ray-agent/sing-box/sing-box generate uuid)
+            socks5RoutingUUID=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate uuid)
         fi
     fi
     echo
     echoContent green "用户名称：${socks5RoutingUUID}"
-    echoContent green "用户密码：${socks5RoutingUUID}"
+    socks5RoutingPassword=$(generateRandomPassword)
+    echoContent green "用户密码：${socks5RoutingPassword}"
 
     echoContent yellow "\n请选择分流域名DNS解析类型"
     echoContent yellow "# 注意事项：需要保证vps支持相应的DNS解析"
@@ -7155,7 +7283,7 @@ setSocks5Inbound() {
         echoContent red " ---> 选择类型错误"
         exit 0
     fi
-    cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/20_socks5_inbounds.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/20_socks5_inbounds.json
 {
     "inbounds":[
         {
@@ -7166,7 +7294,7 @@ setSocks5Inbound() {
           "users":[
             {
                   "username": "${socks5RoutingUUID}",
-                  "password": "${socks5RoutingUUID}"
+                  "password": "${socks5RoutingPassword}"
             }
           ]
         }
@@ -7189,7 +7317,7 @@ initSingBoxRules() {
             domainRules=$(echo "${domainRules}" | jq -r --arg reg ".*${escapedDomain}.*" '. += [$reg]')
         else
             local matchedRuleName
-            matchedRuleName=$(getDLCGeositeName "${normalizedLine}" "/etc/v2ray-agent/sing-box")
+            matchedRuleName=$(getDLCGeositeName "${normalizedLine}" "${V2RAY_AGENT_BASE}/sing-box")
 
             if [[ -n "${matchedRuleName}" ]]; then
                 ruleSet=$(echo "${ruleSet}" | jq -r ". += [{\"tag\":\"${matchedRuleName}_$2\",\"type\":\"remote\",\"format\":\"binary\",\"url\":\"https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-${matchedRuleName}.srs\",\"download_detour\":\"01_direct_outbound\"}]")
@@ -7204,7 +7332,7 @@ initSingBoxRules() {
 # socks5 inbound routing规则
 setSocks5InboundRouting() {
 
-    singBoxConfigPath=/etc/v2ray-agent/sing-box/conf/config/
+    singBoxConfigPath=${V2RAY_AGENT_BASE}/sing-box/conf/config/
 
     if [[ "$1" == "addRules" && ! -f "${singBoxConfigPath}socks5_02_inbound_route.json" && ! -f "${configPath}09_routing.json" ]]; then
         echoContent red " ---> 请安装入站分流后再添加分流规则"
@@ -7264,7 +7392,7 @@ setSocks5InboundRouting() {
 
 # 设置sniff routing规则
 setSniffRouting() {
-    cat <<EOF >"/etc/v2ray-agent/sing-box/conf/config/sniff.json"
+    cat <<EOF >"${V2RAY_AGENT_BASE}/sing-box/conf/config/sniff.json"
 {
     "route":{
         "rules":[
@@ -7282,7 +7410,7 @@ EOF
 setStrategyRouting() {
     local tag=$1
     local strategy=$2
-    cat <<EOF >"/etc/v2ray-agent/sing-box/conf/config/strategy_${strategy}_${tag}.json"
+    cat <<EOF >"${V2RAY_AGENT_BASE}/sing-box/conf/config/strategy_${strategy}_${tag}.json"
 {
     "route":{
         "rules":[
@@ -7308,8 +7436,8 @@ setSocks5Outbound() {
     fi
     echo
     read -r -p "请输入落地机端口:" socks5RoutingOutboundPort
-    if [[ -z "${socks5RoutingOutboundPort}" ]]; then
-        echoContent red " ---> 端口不可为空"
+    if [[ -z "${socks5RoutingOutboundPort}" ]] || ! echo "${socks5RoutingOutboundPort}" | grep -qE '^[0-9]+$' || [[ "${socks5RoutingOutboundPort}" -lt 1 || "${socks5RoutingOutboundPort}" -gt 65535 ]]; then
+        echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
         exit 0
     fi
     echo
@@ -7379,7 +7507,7 @@ setSocks5OutboundRouting() {
                 echoContent yellow " ---> ${line}已存在，跳过"
             else
                 local matchedRuleValue
-                matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+                matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
                 domainRules=$(echo "${domainRules}" | jq -r --arg rule "${matchedRuleValue}" '. += [$rule]')
             fi
         done < <(echo "${socks5RoutingOutboundDomain}" | tr ',' '\n')
@@ -7417,6 +7545,8 @@ setVMessWSRoutingOutbounds() {
         echo
         if [[ -z "${setVMessWSTLSPort}" ]]; then
             echoContent red " ---> 端口不可为空"
+        elif ! echo "${setVMessWSTLSPort}" | grep -qE '^[0-9]+$' || [[ "${setVMessWSTLSPort}" -lt 1 || "${setVMessWSTLSPort}" -gt 65535 ]]; then
+            echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
         fi
 
         read -r -p "请输入VMess+WS+TLS的UUID:" setVMessWSTLSUUID
@@ -7460,7 +7590,7 @@ reloadCore() {
         handleXray stop
         handleXray start
     fi
-    if echo "${currentInstallProtocolType}" | grep -q ",20," || [[ "${coreInstallType}" == "2" || -n "${singBoxConfigPath}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,20,* ]] || [[ "${coreInstallType}" == "2" || -n "${singBoxConfigPath}" ]]; then
         handleSingBox stop
         handleSingBox start
     fi
@@ -7524,6 +7654,11 @@ sniRouting() {
 setUnlockSNI() {
     read -r -p "请输入分流的SNI IP:" setSNIP
     if [[ -n ${setSNIP} ]]; then
+        # 验证IP格式（支持IPv4和IPv6）
+        if ! echo "${setSNIP}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' && ! echo "${setSNIP}" | grep -qE '^[0-9a-fA-F:]+$'; then
+            echoContent red " ---> IP格式错误，请输入有效的IPv4或IPv6地址"
+            exit 0
+        fi
         echoContent red "=============================================================="
 
         if [[ "${coreInstallType}" == 1 ]]; then
@@ -7532,7 +7667,7 @@ setUnlockSNI() {
             local hosts={}
             while read -r domain; do
                 local matchedRuleValue
-                matchedRuleValue=$(getDLCMatchedRuleValue "${domain}" "/etc/v2ray-agent/xray")
+                matchedRuleValue=$(getDLCMatchedRuleValue "${domain}" "${V2RAY_AGENT_BASE}/xray")
                 hosts=$(echo "${hosts}" | jq -r --arg key "${matchedRuleValue}" --arg value "${setSNIP}" '. + {($key):$value}')
             done < <(echo "${xrayDomainList}" | tr ',' '\n')
             cat <<EOF >${configPath}11_dns.json
@@ -7567,7 +7702,7 @@ addXrayDNSConfig() {
     local domains=[]
     while read -r line; do
         local matchedRuleValue
-        matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "/etc/v2ray-agent/xray")
+        matchedRuleValue=$(getDLCMatchedRuleValue "${line}" "${V2RAY_AGENT_BASE}/xray")
         domains=$(echo "${domains}" | jq -r --arg rule "${matchedRuleValue}" '. += [$rule]')
     done < <(echo "${domainList}" | tr ',' '\n')
 
@@ -8110,8 +8245,8 @@ cronFunction() {
         renewalTLS
         exit 0
     elif [[ "${cronName}" == "UpdateGeo" ]]; then
-        updateGeoSite >>/etc/v2ray-agent/crontab_updateGeoSite.log
-        echoContent green " ---> geo更新日期:$(date "+%F %H:%M:%S")" >>/etc/v2ray-agent/crontab_updateGeoSite.log
+        updateGeoSite >>${V2RAY_AGENT_BASE}/crontab_updateGeoSite.log
+        echoContent green " ---> geo更新日期:$(date "+%F %H:%M:%S")" >>${V2RAY_AGENT_BASE}/crontab_updateGeoSite.log
         exit 0
     fi
 }
@@ -8129,7 +8264,7 @@ showAccounts() {
 
     initSubscribeLocalConfig
     # VLESS TCP
-    if echo ${currentInstallProtocolType} | grep -q ",0,"; then
+    if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
 
         echoContent skyBlue "============================= VLESS TCP TLS_Vision [推荐] ==============================\n"
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}02_VLESS_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -8143,7 +8278,7 @@ showAccounts() {
     fi
 
     # VLESS WS
-    if echo ${currentInstallProtocolType} | grep -q ",1,"; then
+    if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
         echoContent skyBlue "\n================================ VLESS WS TLS [仅CDN推荐] ================================\n"
 
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}03_VLESS_WS_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -8175,7 +8310,7 @@ showAccounts() {
         done
     fi
     # VLESS SplitHTTP
-    if echo ${currentInstallProtocolType} | grep -q ",12,"; then
+    if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
         echoContent skyBlue "\n================================ VLESS SplitHTTP TLS [仅CDN推荐] ================================\n"
 
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}12_VLESS_SplitHTTP_inbounds.json | jq -c '.[]' | while read -r user; do
@@ -8208,7 +8343,7 @@ showAccounts() {
     fi
 
     # VLESS grpc
-    if echo ${currentInstallProtocolType} | grep -q ",5,"; then
+    if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
         echoContent skyBlue "\n=============================== VLESS gRPC TLS [仅CDN推荐]  ===============================\n"
         jq .inbounds[0].settings.clients ${configPath}06_VLESS_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
 
@@ -8229,7 +8364,7 @@ showAccounts() {
     fi
 
     # VMess WS
-    if echo ${currentInstallProtocolType} | grep -q ",3,"; then
+    if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
         echoContent skyBlue "\n================================ VMess WS TLS [仅CDN推荐]  ================================\n"
         local path="${currentPath}vws"
         if [[ ${coreInstallType} == "1" ]]; then
@@ -8259,7 +8394,7 @@ showAccounts() {
     fi
 
     # trojan tcp
-    if echo ${currentInstallProtocolType} | grep -q ",4,"; then
+    if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
         echoContent skyBlue "\n==================================  Trojan TLS [不推荐] ==================================\n"
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}04_trojan_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -8271,7 +8406,7 @@ showAccounts() {
     fi
 
     # trojan grpc
-    if echo ${currentInstallProtocolType} | grep -q ",2,"; then
+    if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
         echoContent skyBlue "\n================================  Trojan gRPC TLS [仅CDN推荐]  ================================\n"
         jq .inbounds[0].settings.clients ${configPath}04_trojan_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -8289,7 +8424,7 @@ showAccounts() {
         done
     fi
     # hysteria2
-    if echo ${currentInstallProtocolType} | grep -q ",6," || [[ -n "${hysteriaPort}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,6,* ]] || [[ -n "${hysteriaPort}" ]]; then
         echoContent skyBlue "\n================================  Hysteria2 TLS [推荐] ================================\n"
         local path="${configPath}"
         if [[ "${coreInstallType}" == "1" ]]; then
@@ -8311,7 +8446,7 @@ showAccounts() {
     fi
 
     # VLESS reality vision
-    if echo ${currentInstallProtocolType} | grep -q ",7,"; then
+    if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
         echoContent skyBlue "============================= VLESS reality_vision [推荐]  ==============================\n"
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}07_VLESS_vision_reality_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -8323,7 +8458,7 @@ showAccounts() {
         done
     fi
     # VLESS reality gRPC
-    if echo ${currentInstallProtocolType} | grep -q ",8,"; then
+    if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
         echoContent skyBlue "============================== VLESS reality_gRPC [推荐] ===============================\n"
         jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}08_VLESS_vision_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
             local email=
@@ -8335,7 +8470,7 @@ showAccounts() {
         done
     fi
     # tuic
-    if echo ${currentInstallProtocolType} | grep -q ",9," || [[ -n "${tuicPort}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,9,* ]] || [[ -n "${tuicPort}" ]]; then
         echoContent skyBlue "\n================================  Tuic TLS [推荐]  ================================\n"
         local path="${configPath}"
         if [[ "${coreInstallType}" == "1" ]]; then
@@ -8349,7 +8484,7 @@ showAccounts() {
 
     fi
     # naive
-    if echo ${currentInstallProtocolType} | grep -q ",10," || [[ -n "${singBoxNaivePort}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,10,* ]] || [[ -n "${singBoxNaivePort}" ]]; then
         echoContent skyBlue "\n================================  naive TLS [推荐，不支持ClashMeta]  ================================\n"
 
         jq -r -c '.inbounds[]|.users[]' "${configPath}10_naive_inbounds.json" | while read -r user; do
@@ -8360,7 +8495,7 @@ showAccounts() {
 
     fi
     # VMess HTTPUpgrade
-    if echo ${currentInstallProtocolType} | grep -q ",11,"; then
+    if [[ "${currentInstallProtocolType}" == *,11,* ]]; then
         echoContent skyBlue "\n================================ VMess HTTPUpgrade TLS [仅CDN推荐]  ================================\n"
         local path="${currentPath}vws"
         if [[ ${coreInstallType} == "1" ]]; then
@@ -8390,7 +8525,7 @@ showAccounts() {
     fi
 
     # AnyTLS
-    if echo ${currentInstallProtocolType} | grep -q ",13," || [[ -n "${singBoxAnyTLSPort}" ]]; then
+    if [[ "${currentInstallProtocolType}" == *,13,* ]] || [[ -n "${singBoxAnyTLSPort}" ]]; then
         echoContent skyBlue "\n================================  AnyTLS TLS [推荐]  ================================\n"
         local path="${configPath}"
         if [[ "${coreInstallType}" == "1" ]]; then
@@ -8474,7 +8609,7 @@ installSubscribe() {
         echo
         local httpSubscribeStatus=
 
-        if ! echo "${selectCustomInstallType}" | grep -qE ",0,|,1,|,2,|,3,|,4,|,5,|,6,|,9,|,10,|,11,|,13," && ! echo "${currentInstallProtocolType}" | grep -qE ",0,|,1,|,2,|,3,|,4,|,5,|,6,|,9,|,10,|,11,|,13," && [[ -z "${domain}" ]]; then
+        if [[ "${selectCustomInstallType}" != *,0,* ]] && [[ "${selectCustomInstallType}" != *,1,* ]] && [[ "${selectCustomInstallType}" != *,2,* ]] && [[ "${selectCustomInstallType}" != *,3,* ]] && [[ "${selectCustomInstallType}" != *,4,* ]] && [[ "${selectCustomInstallType}" != *,5,* ]] && [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,10,* ]] && [[ "${selectCustomInstallType}" != *,11,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]] && [[ "${currentInstallProtocolType}" != *,11,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
             httpSubscribeStatus=true
         fi
 
@@ -8498,7 +8633,7 @@ installSubscribe() {
 
             SSLType="ssl"
             serverName="server_name ${subscribeServerName};"
-            nginxSubscribeSSL="ssl_certificate /etc/v2ray-agent/tls/${subscribeServerName}.crt;ssl_certificate_key /etc/v2ray-agent/tls/${subscribeServerName}.key;"
+            nginxSubscribeSSL="ssl_certificate ${V2RAY_AGENT_BASE}/tls/${subscribeServerName}.crt;ssl_certificate_key ${V2RAY_AGENT_BASE}/tls/${subscribeServerName}.key;"
         fi
         if [[ -n "$(curl --connect-timeout 2 -s -6 http://www.cloudflare.com/cdn-cgi/trace | grep "ip" | cut -d "=" -f 2)" ]]; then
             listenIPv6="listen [::]:${result[-1]} ${SSLType};"
@@ -8518,13 +8653,13 @@ server {
     ssl_ciphers                TLS13_AES_128_GCM_SHA256:TLS13_AES_256_GCM_SHA384:TLS13_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305;
     ssl_prefer_server_ciphers  on;
 
-    resolver                   1.1.1.1 valid=60s;
+    resolver                   ${DNS_RESOLVER} valid=60s;
     resolver_timeout           2s;
     client_max_body_size 100m;
     root ${nginxStaticPath};
     location ~ ^/s/(clashMeta|default|clashMetaProfiles|sing-box|sing-box_profiles)/(.*) {
         default_type 'text/plain; charset=utf-8';
-        alias /etc/v2ray-agent/subscribe/\$1/\$2;
+        alias ${V2RAY_AGENT_BASE}/subscribe/\$1/\$2;
     }
     location / {
     }
@@ -8553,18 +8688,18 @@ addSubscribeMenu() {
     if [[ "${addSubscribeStatus}" == "1" ]]; then
         addOtherSubscribe
     elif [[ "${addSubscribeStatus}" == "2" ]]; then
-        if [[ ! -f "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" ]]; then
+        if [[ ! -f "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" ]]; then
             echoContent green " ---> 未安装其他订阅"
             exit 0
         fi
-        grep -v '^$' "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" | awk '{print NR""":"$0}'
+        grep -v '^$' "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" | awk '{print NR""":"$0}'
         read -r -p "请选择要删除的订阅编号[仅支持单个删除]:" delSubscribeIndex
         if [[ -z "${delSubscribeIndex}" ]]; then
             echoContent green " ---> 不可以为空"
             exit 0
         fi
 
-        sed -i "$((delSubscribeIndex))d" "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" >/dev/null 2>&1
+        sed -i "$((delSubscribeIndex))d" "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" >/dev/null 2>&1
 
         echoContent green " ---> 其他机器订阅删除成功"
         subscribe
@@ -8583,7 +8718,7 @@ addOtherSubscribe() {
         echoContent red " ---> 规则不合法"
     else
 
-        if [[ -f "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" ]] && grep -q "${remoteSubscribeUrl}" /etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl; then
+        if [[ -f "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" ]] && grep -q "${remoteSubscribeUrl}" ${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl; then
             echoContent red " ---> 此订阅已添加"
             exit 0
         fi
@@ -8592,7 +8727,7 @@ addOtherSubscribe() {
         if [[ "${httpSubscribeStatus}" == "y" ]]; then
             remoteSubscribeUrl="${remoteSubscribeUrl}:http"
         fi
-        echo "${remoteSubscribeUrl}" >>/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl
+        echo "${remoteSubscribeUrl}" >>${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl
         subscribe
     fi
 }
@@ -8600,7 +8735,7 @@ addOtherSubscribe() {
 clashMetaConfig() {
     local url=$1
     local id=$2
-    cat <<EOF >"/etc/v2ray-agent/subscribe/clashMetaProfiles/${id}"
+    cat <<EOF >"${V2RAY_AGENT_BASE}/subscribe/clashMetaProfiles/${id}"
 log-level: debug
 mode: rule
 ipv6: true
@@ -9010,16 +9145,16 @@ subscribe() {
         echoContent red "# 需要手动输入md5加密的salt值，如果不了解使用随机即可"
         echoContent yellow "# 不影响已添加的远程订阅的内容\n"
 
-        if [[ -f "/etc/v2ray-agent/subscribe_local/subscribeSalt" && -n $(cat "/etc/v2ray-agent/subscribe_local/subscribeSalt") ]]; then
+        if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt" && -n $(cat "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt") ]]; then
             if [[ -z "${renewSalt}" ]]; then
                 read -r -p "读取到上次安装设置的Salt，是否使用上次生成的Salt ？[y/n]:" historySaltStatus
                 if [[ "${historySaltStatus}" == "y" ]]; then
-                    subscribeSalt=$(cat /etc/v2ray-agent/subscribe_local/subscribeSalt)
+                    subscribeSalt=$(cat ${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt)
                 else
                     read -r -p "请输入salt值, [回车]使用随机:" subscribeSalt
                 fi
             else
-                subscribeSalt=$(cat /etc/v2ray-agent/subscribe_local/subscribeSalt)
+                subscribeSalt=$(cat ${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt)
             fi
         else
             read -r -p "请输入salt值, [回车]使用随机:" subscribeSalt
@@ -9031,16 +9166,16 @@ subscribe() {
         fi
         echoContent yellow "\n ---> Salt: ${subscribeSalt}"
 
-        echo "${subscribeSalt}" >/etc/v2ray-agent/subscribe_local/subscribeSalt
+        echo "${subscribeSalt}" >${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt
 
-        rm -rf /etc/v2ray-agent/subscribe/default/*
-        rm -rf /etc/v2ray-agent/subscribe/clashMeta/*
-        rm -rf /etc/v2ray-agent/subscribe_local/default/*
-        rm -rf /etc/v2ray-agent/subscribe_local/clashMeta/*
-        rm -rf /etc/v2ray-agent/subscribe_local/sing-box/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe/default/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe/clashMeta/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/default/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/*
+        rm -rf ${V2RAY_AGENT_BASE}/subscribe_local/sing-box/*
         showAccounts >/dev/null
-        if [[ -n $(ls /etc/v2ray-agent/subscribe_local/default/) ]]; then
-            if [[ -f "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl" && -n $(cat "/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl") ]]; then
+        if [[ -n $(ls ${V2RAY_AGENT_BASE}/subscribe_local/default/) ]]; then
+            if [[ -f "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" && -n $(cat "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl") ]]; then
                 if [[ -z "${renewSalt}" ]]; then
                     read -r -p "读取到其他订阅，是否更新？[y/n]" updateOtherSubscribeStatus
                 else
@@ -9048,19 +9183,19 @@ subscribe() {
                 fi
             fi
             local subscribePortLocal="${subscribePort}"
-            find /etc/v2ray-agent/subscribe_local/default/* | while read -r email; do
+            find ${V2RAY_AGENT_BASE}/subscribe_local/default/* | while read -r email; do
                 email=$(echo "${email}" | awk -F "[d][e][f][a][u][l][t][/]" '{print $2}')
 
                 local emailMd5=
                 emailMd5=$(echo -n "${email}${subscribeSalt}"$'\n' | md5sum | awk '{print $1}')
 
-                cat "/etc/v2ray-agent/subscribe_local/default/${email}" >>"/etc/v2ray-agent/subscribe/default/${emailMd5}"
+                cat "${V2RAY_AGENT_BASE}/subscribe_local/default/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
                 if [[ "${updateOtherSubscribeStatus}" == "y" ]]; then
                     updateRemoteSubscribe "${emailMd5}" "${email}"
                 fi
                 local base64Result
-                base64Result=$(base64 -w 0 "/etc/v2ray-agent/subscribe/default/${emailMd5}")
-                echo "${base64Result}" >"/etc/v2ray-agent/subscribe/default/${emailMd5}"
+                base64Result=$(base64 -w 0 "${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}")
+                echo "${base64Result}" >"${V2RAY_AGENT_BASE}/subscribe/default/${emailMd5}"
                 echoContent yellow "--------------------------------------------------------------"
                 local currentDomain=${currentHost}
 
@@ -9084,11 +9219,11 @@ subscribe() {
                     fi
 
                     # clashMeta
-                    if [[ -f "/etc/v2ray-agent/subscribe_local/clashMeta/${email}" ]]; then
+                    if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${email}" ]]; then
 
-                        cat "/etc/v2ray-agent/subscribe_local/clashMeta/${email}" >>"/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
+                        cat "${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${email}" >>"${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
 
-                        sed -i '1i\proxies:' "/etc/v2ray-agent/subscribe/clashMeta/${emailMd5}"
+                        sed -i '1i\proxies:' "${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMd5}"
 
                         local clashProxyUrl="${subscribeType}://${currentDomain}/s/clashMeta/${emailMd5}"
                         clashMetaConfig "${clashProxyUrl}" "${emailMd5}"
@@ -9101,18 +9236,18 @@ subscribe() {
 
                     fi
                     # sing-box
-                    if [[ -f "/etc/v2ray-agent/subscribe_local/sing-box/${email}" ]]; then
-                        cp "/etc/v2ray-agent/subscribe_local/sing-box/${email}" "/etc/v2ray-agent/subscribe/sing-box_profiles/${emailMd5}"
+                    if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}" ]]; then
+                        cp "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}" "${V2RAY_AGENT_BASE}/subscribe/sing-box_profiles/${emailMd5}"
 
                         echoContent skyBlue " ---> 下载 sing-box 通用配置文件"
                         if [[ "${release}" == "alpine" ]]; then
-                            wget -O "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}" -q "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/documents/sing-box.json"
+                            wget -O "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}" -q "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/documents/sing-box.json"
                         else
-                            wget -O "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}" -q "${wgetShowProgressStatus}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/documents/sing-box.json"
+                            wget -O "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}" -q "${wgetShowProgressStatus}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/documents/sing-box.json"
                         fi
 
-                        jq ".outbounds=$(jq ".outbounds|map(if has(\"outbounds\") then .outbounds += $(jq ".|map(.tag)" "/etc/v2ray-agent/subscribe_local/sing-box/${email}") else . end)" "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}")" "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}" >"/etc/v2ray-agent/subscribe/sing-box/${emailMd5}_tmp" && mv "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}_tmp" "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}"
-                        jq ".outbounds += $(jq '.' "/etc/v2ray-agent/subscribe_local/sing-box/${email}")" "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}" >"/etc/v2ray-agent/subscribe/sing-box/${emailMd5}_tmp" && mv "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}_tmp" "/etc/v2ray-agent/subscribe/sing-box/${emailMd5}"
+                        jq ".outbounds=$(jq ".outbounds|map(if has(\"outbounds\") then .outbounds += $(jq ".|map(.tag)" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}") else . end)" "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}")" "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}" >"${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}_tmp" && mv "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}_tmp" "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}"
+                        jq ".outbounds += $(jq '.' "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}")" "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}" >"${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}_tmp" && mv "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}_tmp" "${V2RAY_AGENT_BASE}/subscribe/sing-box/${emailMd5}"
 
                         echoContent skyBlue "\n----------sing-box订阅----------\n"
                         echoContent yellow "url:${subscribeType}://${currentDomain}/s/sing-box/${emailMd5}\n"
@@ -9161,7 +9296,7 @@ updateRemoteSubscribe() {
         clashMetaProxies=$(curl -s "${subscribeType}://${remoteUrl}/s/clashMeta/${emailMD5}" | sed '/proxies:/d' | sed "s/\"${email}/\"${email}_${serverAlias}/g")
 
         if ! echo "${clashMetaProxies}" | grep -q "nginx" && [[ -n "${clashMetaProxies}" ]]; then
-            echo "${clashMetaProxies}" >>"/etc/v2ray-agent/subscribe/clashMeta/${emailMD5}"
+            echo "${clashMetaProxies}" >>"${V2RAY_AGENT_BASE}/subscribe/clashMeta/${emailMD5}"
             echoContent green " ---> clashMeta订阅 ${remoteUrl}:${email} 更新成功"
         else
             echoContent red " ---> clashMeta订阅 ${remoteUrl}:${email}不存在"
@@ -9172,7 +9307,7 @@ updateRemoteSubscribe() {
 
         if ! echo "${default}" | grep -q "nginx" && [[ -n "${default}" ]]; then
             default=$(echo "${default}" | base64 -d | sed "s/#${email}/#${email}_${serverAlias}/g")
-            echo "${default}" >>"/etc/v2ray-agent/subscribe/default/${emailMD5}"
+            echo "${default}" >>"${V2RAY_AGENT_BASE}/subscribe/default/${emailMD5}"
 
             echoContent green " ---> 通用订阅 ${remoteUrl}:${email} 更新成功"
         else
@@ -9184,15 +9319,15 @@ updateRemoteSubscribe() {
 
         if ! echo "${singBoxSubscribe}" | grep -q "nginx" && [[ -n "${singBoxSubscribe}" ]]; then
             singBoxSubscribe=${singBoxSubscribe//tag\": \"${email}/tag\": \"${email}_${serverAlias}}
-            singBoxSubscribe=$(jq ". +=${singBoxSubscribe}" "/etc/v2ray-agent/subscribe_local/sing-box/${email}")
-            echo "${singBoxSubscribe}" | jq . >"/etc/v2ray-agent/subscribe_local/sing-box/${email}"
+            singBoxSubscribe=$(jq ". +=${singBoxSubscribe}" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}")
+            echo "${singBoxSubscribe}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${email}"
 
             echoContent green " ---> 通用订阅 ${remoteUrl}:${email} 更新成功"
         else
             echoContent red " ---> 通用订阅 ${remoteUrl}:${email} 不存在"
         fi
 
-    done < <(grep -v '^$' <"/etc/v2ray-agent/subscribe_remote/remoteSubscribeUrl")
+    done < <(grep -v '^$' <"${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl")
 }
 
 # 切换alpn
@@ -9258,16 +9393,16 @@ initRealityKey() {
     fi
     if [[ -z "${realityPrivateKey}" ]]; then
         if [[ "${selectCoreType}" == "2" || "${coreInstallType}" == "2" ]]; then
-            realityX25519Key=$(/etc/v2ray-agent/sing-box/sing-box generate reality-keypair)
+            realityX25519Key=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate reality-keypair)
             realityPrivateKey=$(echo "${realityX25519Key}" | head -1 | awk '{print $2}')
             realityPublicKey=$(echo "${realityX25519Key}" | tail -n 1 | awk '{print $2}')
-            echo "publicKey:${realityPublicKey}" >/etc/v2ray-agent/sing-box/conf/config/reality_key
+            echo "publicKey:${realityPublicKey}" >${V2RAY_AGENT_BASE}/sing-box/conf/config/reality_key
         else
             read -r -p "请输入Private Key[回车自动生成]:" historyPrivateKey
             if [[ -n "${historyPrivateKey}" ]]; then
-                realityX25519Key=$(/etc/v2ray-agent/xray/xray x25519 -i "${historyPrivateKey}")
+                realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519 -i "${historyPrivateKey}")
             else
-                realityX25519Key=$(/etc/v2ray-agent/xray/xray x25519)
+                realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519)
             fi
             realityPrivateKey=$(echo "${realityX25519Key}" | grep "Private key" | awk '{print $3}')
             realityPublicKey=$(echo "${realityX25519Key}" | grep "Public key" | awk '{print $3}')
@@ -9275,7 +9410,10 @@ initRealityKey() {
                 echoContent red "输入的Private Key不合法"
                 initRealityKey
             else
-                echoContent green "\n privateKey:${realityPrivateKey}"
+                mkdir -p ${V2RAY_AGENT_BASE}/reality
+                echo "${realityPrivateKey}" > ${V2RAY_AGENT_BASE}/reality/private_key
+                chmod 600 ${V2RAY_AGENT_BASE}/reality/private_key
+                echoContent green "\n privateKey: 已保存到 ${V2RAY_AGENT_BASE}/reality/private_key (权限600)"
                 echoContent green "\n publicKey:${realityPublicKey}"
             fi
         fi
@@ -9284,8 +9422,8 @@ initRealityKey() {
 # 初始化 mldsa65Seed
 initRealityMldsa65() {
     echoContent skyBlue "\n生成Reality mldsa65\n"
-    if /etc/v2ray-agent/xray/xray tls ping "${realityServerName}:${realityDomainPort}" 2>/dev/null | grep -q "X25519MLKEM768"; then
-        length=$(/etc/v2ray-agent/xray/xray tls ping "${realityServerName}:${realityDomainPort}" | grep "Certificate chain's total length:" | awk '{print $5}' | head -1)
+    if ${V2RAY_AGENT_BASE}/xray/xray tls ping "${realityServerName}:${realityDomainPort}" 2>/dev/null | grep -q "X25519MLKEM768"; then
+        length=$(${V2RAY_AGENT_BASE}/xray/xray tls ping "${realityServerName}:${realityDomainPort}" | grep "Certificate chain's total length:" | awk '{print $5}' | head -1)
 
         if [ "$length" -gt 3500 ]; then
             if [[ -n "${currentRealityMldsa65}" && -z "${lastInstallationConfig}" ]]; then
@@ -9300,12 +9438,12 @@ initRealityMldsa65() {
             fi
             if [[ -z "${realityMldsa65Seed}" ]]; then
                 #        if [[ "${selectCoreType}" == "2" || "${coreInstallType}" == "2" ]]; then
-                #            realityX25519Key=$(/etc/v2ray-agent/sing-box/sing-box generate reality-keypair)
+                #            realityX25519Key=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate reality-keypair)
                 #            realityPrivateKey=$(echo "${realityX25519Key}" | head -1 | awk '{print $2}')
                 #            realityPublicKey=$(echo "${realityX25519Key}" | tail -n 1 | awk '{print $2}')
-                #            echo "publicKey:${realityPublicKey}" >/etc/v2ray-agent/sing-box/conf/config/reality_key
+                #            echo "publicKey:${realityPublicKey}" >${V2RAY_AGENT_BASE}/sing-box/conf/config/reality_key
                 #        else
-                realityMldsa65=$(/etc/v2ray-agent/xray/xray mldsa65)
+                realityMldsa65=$(${V2RAY_AGENT_BASE}/xray/xray mldsa65)
                 realityMldsa65Seed=$(echo "${realityMldsa65}" | head -1 | awk '{print $2}')
                 realityMldsa65Verify=$(echo "${realityMldsa65}" | tail -n 1 | awk '{print $2}')
                 #        fi
@@ -9419,6 +9557,12 @@ initXrayRealityPort() {
         if [[ -z "${realityPort}" ]]; then
             realityPort=$((RANDOM % 20001 + 10000))
         fi
+        # 端口范围验证
+        if ! echo "${realityPort}" | grep -qE '^[0-9]+$' || [[ "${realityPort}" -lt 1 || "${realityPort}" -gt 65535 ]]; then
+            echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
+            initXrayRealityPort
+            return
+        fi
         #        fi
         if [[ -n "${realityPort}" && "${xrayVLESSRealityPort}" == "${realityPort}" ]]; then
             handleXray stop
@@ -9452,6 +9596,12 @@ initXrayXHTTPort() {
         if [[ -z "${xHTTPort}" ]]; then
             xHTTPort=$((RANDOM % 20001 + 10000))
         fi
+        # 端口范围验证
+        if ! echo "${xHTTPort}" | grep -qE '^[0-9]+$' || [[ "${xHTTPort}" -lt 1 || "${xHTTPort}" -gt 65535 ]]; then
+            echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
+            initXrayXHTTPort
+            return
+        fi
         if [[ -n "${xHTTPort}" && "${xrayVLESSRealityXHTTPort}" == "${xHTTPort}" ]]; then
             handleXray stop
         else
@@ -9474,7 +9624,7 @@ manageReality() {
     readCustomPort
     readSingBoxConfig
 
-    if ! echo "${currentInstallProtocolType}" | grep -q -E "7,|8," || [[ -z "${coreInstallType}" ]]; then
+    if [[ "${currentInstallProtocolType}" != *,7,* ]] && [[ "${currentInstallProtocolType}" != *,8,* ]] || [[ -z "${coreInstallType}" ]]; then
         echoContent red "\n ---> 请先安装Reality协议，参考教程 https://www.v2ray-agent.com/archives/1680104902581#heading-11"
         exit 0
     fi
@@ -9483,10 +9633,10 @@ manageReality() {
         selectCustomInstallType=",7,"
         initXrayConfig custom 1 true
     elif [[ "${coreInstallType}" == "2" ]]; then
-        if echo "${currentInstallProtocolType}" | grep -q ",7,"; then
+        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             selectCustomInstallType=",7,"
         fi
-        if echo "${currentInstallProtocolType}" | grep -q ",8,"; then
+        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
             selectCustomInstallType="${selectCustomInstallType},8,"
         fi
         initSingBoxConfig custom 1 true
@@ -9498,10 +9648,10 @@ manageReality() {
 
 # 安装reality scanner
 installRealityScanner() {
-    if [[ ! -f "/etc/v2ray-agent/xray/reality_scan/RealiTLScanner-linux-64" ]]; then
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64" ]]; then
         version=$(curl -s https://api.github.com/repos/XTLS/RealiTLScanner/releases?per_page=1 | jq -r '.[]|.tag_name')
-        wget -c -q -P /etc/v2ray-agent/xray/reality_scan/ "https://github.com/XTLS/RealiTLScanner/releases/download/${version}/RealiTLScanner-linux-64"
-        chmod 755 /etc/v2ray-agent/xray/reality_scan/RealiTLScanner-linux-64
+        wget -c -q -P ${V2RAY_AGENT_BASE}/xray/reality_scan/ "https://github.com/XTLS/RealiTLScanner/releases/download/${version}/RealiTLScanner-linux-64"
+        chmod 755 ${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64
     fi
 }
 # reality scanner
@@ -9537,8 +9687,8 @@ realityScanner() {
 
     read -r -p "IP是否正确？[y/n]:" ipStatus
     if [[ "${ipStatus}" == "y" ]]; then
-        echoContent yellow "结果存储在 /etc/v2ray-agent/xray/reality_scan/result.log 文件中\n"
-        /etc/v2ray-agent/xray/reality_scan/RealiTLScanner-linux-64 -addr "${publicIP}" | tee /etc/v2ray-agent/xray/reality_scan/result.log
+        echoContent yellow "结果存储在 ${V2RAY_AGENT_BASE}/xray/reality_scan/result.log 文件中\n"
+        ${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64 -addr "${publicIP}" | tee ${V2RAY_AGENT_BASE}/xray/reality_scan/result.log
     else
         echoContent red " ---> 无法读取正确IP"
     fi
@@ -9548,7 +9698,7 @@ manageHysteria() {
     echoContent skyBlue "\n进度  1/1 : Hysteria2 管理"
     echoContent red "\n=============================================================="
     local hysteria2Status=
-    if [[ -n "${singBoxConfigPath}" ]] && [[ -f "/etc/v2ray-agent/sing-box/conf/config/06_hysteria2_inbounds.json" ]]; then
+    if [[ -n "${singBoxConfigPath}" ]] && [[ -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json" ]]; then
         echoContent yellow "依赖第三方sing-box\n"
         echoContent yellow "1.重新安装"
         echoContent yellow "2.卸载"
@@ -9575,7 +9725,7 @@ manageTuic() {
     echoContent skyBlue "\n进度  1/1 : Tuic管理"
     echoContent red "\n=============================================================="
     local tuicStatus=
-    if [[ -n "${singBoxConfigPath}" ]] && [[ -f "/etc/v2ray-agent/sing-box/conf/config/09_tuic_inbounds.json" ]]; then
+    if [[ -n "${singBoxConfigPath}" ]] && [[ -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json" ]]; then
         echoContent yellow "依赖sing-box内核\n"
         echoContent yellow "1.重新安装"
         echoContent yellow "2.卸载"
@@ -9598,12 +9748,12 @@ manageTuic() {
 }
 # sing-box log日志
 singBoxLog() {
-    cat <<EOF >/etc/v2ray-agent/sing-box/conf/config/log.json
+    cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/log.json
 {
   "log": {
     "disabled": $1,
     "level": "debug",
-    "output": "/etc/v2ray-agent/sing-box/conf/box.log",
+    "output": "${V2RAY_AGENT_BASE}/sing-box/conf/box.log",
     "timestamp": true
   }
 }
@@ -9779,17 +9929,34 @@ unInstall() {
     echoContent green " ---> 开始卸载..."
     systemctl stop sing-box xray nginx 2>/dev/null
     systemctl disable sing-box xray 2>/dev/null
-    rm -rf /etc/v2ray-agent /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service 2>/dev/null
+    rm -rf ${V2RAY_AGENT_BASE} /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service 2>/dev/null
     rm -f /etc/nginx/conf.d/subscribe.conf /etc/nginx/conf.d/alone.conf /etc/nginx/conf.d/sing* 2>/dev/null
-    apt purge -y nginx 2>/dev/null || yum remove -y nginx 2>/dev/null || apk del nginx 2>/dev/null
-    systemctl daemon-reload
+    # 逐个尝试包管理器卸载nginx，避免一个失败影响其他
+    local _uninstalled=false
+    if command -v apt >/dev/null 2>&1; then
+        apt purge -y nginx >/dev/null 2>&1 && _uninstalled=true
+    fi
+    if ! ${_uninstalled} && command -v yum >/dev/null 2>&1; then
+        yum remove -y nginx >/dev/null 2>&1 && _uninstalled=true
+    fi
+    if ! ${_uninstalled} && command -v apk >/dev/null 2>&1; then
+        apk del nginx >/dev/null 2>&1 && _uninstalled=true
+    fi
+    if ! ${_uninstalled}; then
+        echoContent yellow " ---> nginx卸载未成功（可能未通过包管理器安装），请手动清理"
+    fi
+    systemctl daemon-reload 2>/dev/null
     rm -f /root/install.sh /usr/local/bin/vasma 2>/dev/null
+    # 清理crontab中的相关任务
+    crontab -l 2>/dev/null | grep -v "v2ray-agent\|acme.sh" | crontab - 2>/dev/null
     echoContent green " ---> 卸载完成"
 }
 
-# 占位函数（上游缺失）
+# TODO: 伪装站管理功能 — 当前为占位函数，待实现自定义伪装站
 updateNginxBlog() { echoContent yellow " ---> 伪装站管理功能待完善"; }
+# TODO: CDN节点管理 — 当前为占位函数，待实现CDN节点切换
 manageCDN() { echoContent yellow " ---> CDN节点管理功能待完善"; }
+# TODO: 添加新端口 — 当前为占位函数，待实现多端口管理
 addCorePort() { echoContent yellow " ---> 添加新端口功能待完善"; }
 
 
