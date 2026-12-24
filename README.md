@@ -7,7 +7,7 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.7.2-lite`）
+## 支持协议（`v3.7.6-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
@@ -31,7 +31,24 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.2-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.6-lite`）
+
+### `v3.7.6-lite` 修复多协议添加用户篡改旧用户凭据 Bug
+- **重大修复（`addUser` 覆盖原有用户 UUID 与 TUIC/AnyTLS 密码）**：
+  - `readConfigHostPathUUID()` 原先按字典序取最后一个入站 `13_anytls_inbounds.json` 作为用户源，因 AnyTLS 仅有 `password` 无 `uuid`，添加新用户时会把旧用户的 `VMess / VLESS / Hysteria2 / TUIC` UUID 错误覆盖为 AnyTLS 密码；现优先从含 `uuid` 的入站读取用户列表。
+  - `initSingBoxClients()` 为 `TUIC` / `AnyTLS` 保留已有用户密码，仅给新用户生成随机密码。
+
+### `v3.7.5-lite` 修复多级子域名通配符误判与 Hysteria2 速率校验
+- **重大修复（普通多级子域名证书被误判为通配符证书）**：`readAcmeTLS()` 与 `renewalTLS()` 中 `find -name "*.${dnsTLSDomain}.cer"` 将 `*` 当作通配符而非字面量，导致复用或续期 `cesi.kzb.kdns.fr` 时误触发 `--installcert -d "*.kzb.kdns.fr"` 失败 → 已改为精确匹配字面量 `"$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}.cer"`。
+- **修复 Hysteria2 速率非法输入写坏 JSON**：`initHysteria2Network()` 增加正整数校验，误输字符时自动回退默认 `100 / 50` Mbps。
+
+### `v3.7.4-lite` 移除 `checkPortOpen()` 对 Nginx 的隐藏依赖
+- **重大修复（直连 `VMess+TLS+WS` 在无 Nginx 环境下必败）**：原 `checkPortOpen()` 仍写入 `/etc/nginx/conf.d/checkPortOpen.conf` 并调用 Nginx，在无 Nginx 环境下直接报 `No such file or directory` 并退出安装 → 现已改为无 Nginx 时自动使用内置 `python3` 临时 HTTP 探针检测端口开放（兼容 IPv4/IPv6），回环受限时改为友好警告而不中断安装。
+- **修复重复 `acme.sh` 续期定时任务**：`setupCertRenewalCron()` 检测到已存在 `acme.sh --cron` 任务时跳过重复写入。
+
+### `v3.7.3-lite` 真实域名证书签发修复（`acme.sh` 2026 `ec-384`）
+- **重大修复（证书签发必败）**：实测最新 `acme.sh` 已弃用并默认拒绝 `-k ec-256`（提示 `--keylength ec-256 is no longer recommended, please use ec-384 instead`）→ 统一升级 `install.sh`（5 处）、`shell/init_tls.sh` 与 `shell/install_en.sh`（2 处）为 `-k ec-384`，并在 `ci.yml` 新增防回归检查。
+- **修复证书签发失败仍误跑 `--installcert`**：`selectAcmeInstallSSL()` 捕获并返回 `PIPESTATUS[0]`，仅在签发成功（`0` / `2`）后安装证书；同时修正非通配符 DNS API 模式的 `--installcert` 域名参数。
 
 ### `v3.7.2-lite` 真实用户 PTY 全流程模拟优化
 - **严重修复（`添加用户` 静默失效）**：原 `addUser()` 调用的 `customUUID` / `customUserEmail` 函数已不存在，导致提示“添加完成”但用户列表未变 → 已补全并增加 UUID 正则校验与随机生成回退。

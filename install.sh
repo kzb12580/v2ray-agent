@@ -375,9 +375,8 @@ readAcmeTLS() {
 
     dnsTLSDomain=$(echo "${readAcmeDomain}" | awk -F "." '{if (NF > 2) {$1=""; print $0} else {print $0}}' | sed 's/^[[:space:]]*//' | sed 's/ /./g')
     if [[ -n "${dnsTLSDomain}" ]]; then
-        local _acmeHit
-        _acmeHit=$(find "$HOME/.acme.sh" -maxdepth 2 -name "*.${dnsTLSDomain}.cer" -size +0c 2>/dev/null | head -n1)
-        if [[ -n "${_acmeHit}" ]]; then
+        # 注意：必须匹配字面量 '*.' 通配符证书文件，避免将普通二级/三级子域名证书误判为通配符证书
+        if [[ -s "$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}.cer" ]] || [[ -s "$HOME/.acme.sh/*.${dnsTLSDomain}/*.${dnsTLSDomain}.cer" ]]; then
             installedDNSAPIStatus=true
         fi
     fi
@@ -872,11 +871,19 @@ readConfigHostPathUUID() {
             if [[ -z "${currentHost}" && "${frontingType}" == "05_VMess_WS_inbounds" && -n "${argoDomain}" ]]; then
                 currentHost="${argoDomain}"
             fi
-            currentUUID=$(jq -r '.inbounds[0].users[0].uuid // empty' "${configPath}${frontingType}.json")
-            currentClients=$(jq -r '.inbounds[0].users // []' "${configPath}${frontingType}.json")
-        elif [[ -n "${frontingTypeReality}" ]]; then
-            currentUUID=$(jq -r '.inbounds[0].users[0].uuid // empty' "${configPath}${frontingTypeReality}.json")
-            currentClients=$(jq -r '.inbounds[0].users // []' "${configPath}${frontingTypeReality}.json")
+        fi
+        # 优先从含 uuid 字段的入站读取用户列表，避免 13_anytls_inbounds.json 的 password 覆盖原有用户 UUID
+        local _clientSrc=""
+        local _candFile
+        for _candFile in "05_VMess_WS_inbounds.json" "07_VLESS_vision_reality_inbounds.json" "09_tuic_inbounds.json" "06_hysteria2_inbounds.json" "13_anytls_inbounds.json"; do
+            if [[ -f "${configPath}${_candFile}" ]]; then
+                _clientSrc="${configPath}${_candFile}"
+                break
+            fi
+        done
+        if [[ -n "${_clientSrc}" ]]; then
+            currentUUID=$(jq -r '.inbounds[0].users[0].uuid // .inbounds[0].users[0].password // empty' "${_clientSrc}")
+            currentClients=$(jq -r '.inbounds[0].users // []' "${_clientSrc}")
         fi
     fi
 
@@ -1351,16 +1358,14 @@ checkPortOpen() {
     allowPort "${port}"
 
     if [[ -z "${btDomain}" ]]; then
-
-        handleNginx stop
-        # 初始化nginx配置
-        touch ${nginxConfigPath}checkPortOpen.conf
-        local listenIPv6PortConfig=
-
-        if [[ -n $(curl -s -6 -m 4 http://www.cloudflare.com/cdn-cgi/trace | grep "ip" | cut -d "=" -f 2) ]]; then
-            listenIPv6PortConfig="listen [::]:${port};"
-        fi
-        cat <<EOF >${nginxConfigPath}checkPortOpen.conf
+        if command -v nginx >/dev/null 2>&1 && [[ -d "${nginxConfigPath}" ]]; then
+            handleNginx stop
+            touch "${nginxConfigPath}checkPortOpen.conf"
+            local listenIPv6PortConfig=
+            if [[ -n $(curl -s -6 -m 4 http://www.cloudflare.com/cdn-cgi/trace | grep "ip" | cut -d "=" -f 2) ]]; then
+                listenIPv6PortConfig="listen [::]:${port};"
+            fi
+            cat <<EOF >"${nginxConfigPath}checkPortOpen.conf"
 server {
     listen ${port};
     ${listenIPv6PortConfig}
@@ -1378,29 +1383,66 @@ server {
     }
 }
 EOF
-        handleNginx start
-        # 检查域名+端口的开放
-        checkPortOpenResult=$(curl -s -m 10 "http://${domain}:${port}/checkPort")
-        localIP=$(curl -s -m 10 "http://${domain}:${port}/ip")
-        rm -f "${nginxConfigPath}checkPortOpen.conf"
-        handleNginx stop
+            handleNginx start
+            checkPortOpenResult=$(curl -s -m 10 "http://${domain}:${port}/checkPort" || true)
+            localIP=$(curl -s -m 10 "http://${domain}:${port}/ip" || true)
+            rm -f "${nginxConfigPath}checkPortOpen.conf"
+            handleNginx stop
+        elif command -v python3 >/dev/null 2>&1; then
+            echoContent yellow " ---> 未安装 Nginx，使用内置 python3 临时 HTTP 探针检测 ${port} 端口..."
+            local _probePid=""
+            python3 - "$port" <<'PYPROBE' >/dev/null 2>&1 &
+import http.server, socket, sys
+port = int(sys.argv[1])
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/checkPort":
+            body = b"fjkvymb6len"
+        elif self.path == "/ip":
+            body = self.client_address[0].encode()
+        else:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+class V6Server(http.server.HTTPServer):
+    address_family = socket.AF_INET6
+    allow_reuse_address = True
+try:
+    srv = V6Server(("::", port), H)
+except OSError:
+    class V4Server(http.server.HTTPServer):
+        allow_reuse_address = True
+    srv = V4Server(("0.0.0.0", port), H)
+srv.serve_forever()
+PYPROBE
+            _probePid=$!
+            sleep 1
+            checkPortOpenResult=$(curl -s -m 8 "http://${domain}:${port}/checkPort" || true)
+            localIP=$(curl -s -m 8 "http://${domain}:${port}/ip" || true)
+            if [[ -n "${_probePid}" ]]; then
+                kill "${_probePid}" >/dev/null 2>&1 || true
+                wait "${_probePid}" 2>/dev/null || true
+            fi
+        else
+            echoContent yellow " ---> 未检测到 Nginx/python3，跳过 ${port} 端口回环探针（请确认云厂商防火墙已放行 TCP ${port}）"
+            return 0
+        fi
+
         if [[ "${checkPortOpenResult}" == "fjkvymb6len" ]]; then
             echoContent green " ---> 检测到${port}端口已开放"
+            [[ -n "${localIP}" ]] && checkIP "${localIP}"
         else
-            echoContent green " ---> 未检测到${port}端口开放，退出安装"
-            if echo "${checkPortOpenResult}" | grep -q "cloudflare"; then
-                echoContent yellow " ---> 请关闭云朵后等待三分钟重新尝试"
+            echoContent yellow " ---> [警告] 未检测到 ${domain}:${port} 公网回环响应（可能是云防火墙未放行、已开 CF 小黄云或 VPS 不支持回环访问）"
+            if echo "${checkPortOpenResult}" | grep -qi "cloudflare"; then
+                echoContent yellow " ---> 若已开启 CF 小黄云，请确保使用 CF 支持的 HTTPS 端口(2087/2053/2083/2096/8443/443)且 SSL 为 Full (strict)"
             else
-                if [[ -z "${checkPortOpenResult}" ]]; then
-                    echoContent red " ---> 请检查是否有网页防火墙，比如Oracle等云服务商"
-                    echoContent red " ---> 检查是否自己安装过nginx并且有配置冲突，可以尝试DD纯净系统后重新尝试"
-                else
-                    echoContent red " ---> 错误日志：${checkPortOpenResult}，请将此错误日志通过issues提交反馈"
-                fi
+                echoContent yellow " ---> 请确认云厂商安全组/网页防火墙已放行 TCP ${port}，继续完成安装..."
             fi
-            exit 0
         fi
-        checkIP "${localIP}"
     fi
 }
 
@@ -1780,30 +1822,38 @@ acmeInstallSSL() {
         dnsAPIDomain="*.${dnsTLSDomain}"
     fi
 
+    local _acmeRC=0
     if [[ "${dnsAPIType}" == "cloudflare" ]]; then
         echoContent green " ---> Cloudflare DNS API 生成证书中"
-        sudo CF_Token="${cfAPIToken}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_cf -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+        sudo CF_Token="${cfAPIToken}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_cf -k ec-384 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a "${V2RAY_AGENT_BASE}/tls/acme.log" >/dev/null
+        _acmeRC=${PIPESTATUS[0]}
     elif [[ "${dnsAPIType}" == "aliyun" ]]; then
         echoContent green " ---> 阿里云 DNS API 生成证书中"
-        sudo Ali_Key="${aliKey}" Ali_Secret="${aliSecret}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_ali -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+        sudo Ali_Key="${aliKey}" Ali_Secret="${aliSecret}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_ali -k ec-384 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a "${V2RAY_AGENT_BASE}/tls/acme.log" >/dev/null
+        _acmeRC=${PIPESTATUS[0]}
     elif [[ "${dnsAPIType}" == "dnspod" ]]; then
         echoContent green " ---> 腾讯云DNSPod API 生成证书中"
-        sudo DP_Id="${dpId}" DP_Key="${dpKey}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_dp -k ec-256 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+        sudo DP_Id="${dpId}" DP_Key="${dpKey}" "$HOME/.acme.sh/acme.sh" --issue -d "${dnsAPIDomain}" -d "${dnsTLSDomain}" --dns dns_dp -k ec-384 --server "${sslType}" ${sslIPv6} 2>&1 | tee -a "${V2RAY_AGENT_BASE}/tls/acme.log" >/dev/null
+        _acmeRC=${PIPESTATUS[0]}
     else
         echoContent green " ---> 独立80端口模式生成证书中"
         if [[ "${ipType}" == "6" ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" --listen-v6 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-384 --server "${sslType}" --listen-v6 2>&1 | tee -a "${V2RAY_AGENT_BASE}/tls/acme.log" >/dev/null
+            _acmeRC=${PIPESTATUS[0]}
         else
-            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+            sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-384 --server "${sslType}" 2>&1 | tee -a "${V2RAY_AGENT_BASE}/tls/acme.log" >/dev/null
+            _acmeRC=${PIPESTATUS[0]}
         fi
     fi
+    return "${_acmeRC}"
 }
 
 # 设置证书自动续期 cron
 setupCertRenewalCron() {
-    # 移除旧的续期任务
-    crontab -l 2>/dev/null | grep -v "acme.sh.*cron.*renew\|v2ray-agent.*RenewTLS" | crontab - 2>/dev/null
-    # 添加新的续期任务（每天凌晨检查一次）
+    if crontab -l 2>/dev/null | grep -q "acme\.sh.*--cron"; then
+        echoContent green " ---> 检测到 acme.sh 自动续期任务已存在，跳过重复添加"
+        return 0
+    fi
     (crontab -l 2>/dev/null; echo "0 0 * * * bash ~/.acme.sh/acme.sh --cron -f >/dev/null 2>&1") | crontab - 2>/dev/null
     echoContent green " ---> 证书自动续期已设置（每天0点检查）"
 }
@@ -1978,12 +2028,14 @@ installTLS() {
 
         switchSSLType
         customSSLEmail
-        selectAcmeInstallSSL
-
-        if [[ "${installedDNSAPIStatus}" == "true" ]]; then
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
-        else
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
+        local _issueRC=0
+        selectAcmeInstallSSL || _issueRC=$?
+        if [[ "${_issueRC}" -eq 0 || "${_issueRC}" -eq 2 ]]; then
+            if [[ "${installedDNSAPIStatus}" == "true" && "${dnsAPIWildcard}" == "y" ]]; then
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
+            else
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${tlsDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" --ecc >/dev/null
+            fi
         fi
 
         if [[ ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" || ! -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" ]] || [[ -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key") || -z $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]]; then
@@ -2257,7 +2309,11 @@ renewalTLS() {
 
         local certFile=""
         if [[ "${installedDNSAPIStatus}" == "true" ]]; then
-            certFile=$(find "$HOME/.acme.sh" -maxdepth 2 -name "*.${dnsTLSDomain}.cer" 2>/dev/null | head -n1)
+            if [[ -s "$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}.cer" ]]; then
+                certFile="$HOME/.acme.sh/*.${dnsTLSDomain}_ecc/*.${dnsTLSDomain}.cer"
+            elif [[ -s "$HOME/.acme.sh/*.${dnsTLSDomain}/*.${dnsTLSDomain}.cer" ]]; then
+                certFile="$HOME/.acme.sh/*.${dnsTLSDomain}/*.${dnsTLSDomain}.cer"
+            fi
         else
             certFile="$HOME/.acme.sh/${domain}_ecc/${domain}.cer"
         fi
@@ -2951,7 +3007,7 @@ initSingBoxClients() {
 
     if [[ -n "${newUUID}" ]]; then
         local newUser=
-        newUser="{\"uuid\":\"${newUUID}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${newName}-VLESS_TCP/TLS_Vision\"}"
+        newUser="{\"uuid\":\"${newUUID}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${newName}-user\"}"
         currentClients=$(echo "${currentClients}" | jq -r ". +=[${newUser}]")
     fi
     local users=
@@ -2978,20 +3034,31 @@ initSingBoxClients() {
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        # tuic
+        # tuic（保留已有用户密码，仅给新用户生成随机密码）
         if [[ "${type}" == *,9,* ]]; then
-            local tuicPassword
-            tuicPassword=$(generateRandomPassword)
+            local tuicPassword=""
+            local _tuicFile="${singBoxConfigPath:-${configPath}}09_tuic_inbounds.json"
+            if [[ -f "${_tuicFile}" ]]; then
+                tuicPassword=$(jq -r --arg u "${uuid}" '.inbounds[0].users[]? | select(.uuid==$u) | .password // empty' "${_tuicFile}" 2>/dev/null | head -1)
+            fi
+            if [[ -z "${tuicPassword}" ]]; then
+                tuicPassword=$(generateRandomPassword)
+            fi
             currentUser="{\"uuid\":\"${uuid}\",\"password\":\"${tuicPassword}\",\"name\":\"${name}-singbox_tuic\"}"
 
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        # naive and VMess HTTPUpgrade removed
-        # anytls
+        # anytls（保留已有用户密码，仅给新用户生成随机密码）
         if [[ "${type}" == *,13,* ]]; then
-            local anytlsPassword
-            anytlsPassword=$(generateRandomPassword)
+            local anytlsPassword=""
+            local _anytlsFile="${singBoxConfigPath:-${configPath}}13_anytls_inbounds.json"
+            if [[ -f "${_anytlsFile}" ]]; then
+                anytlsPassword=$(jq -r --arg n "${name}-anytls" '.inbounds[0].users[]? | select(.name==$n) | .password // empty' "${_anytlsFile}" 2>/dev/null | head -1)
+            fi
+            if [[ -z "${anytlsPassword}" ]]; then
+                anytlsPassword=$(generateRandomPassword)
+            fi
             currentUser="{\"password\":\"${anytlsPassword}\",\"name\":\"${name}-anytls\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
@@ -3052,14 +3119,20 @@ initHysteria2Network() {
 
     echoContent yellow "请输入本地带宽峰值的下行速度（默认：100，单位：Mbps）"
     read -r -e -p "下行速度:" hysteria2ClientDownloadSpeed
-    if [[ -z "${hysteria2ClientDownloadSpeed}" ]]; then
+    if [[ -z "${hysteria2ClientDownloadSpeed}" ]] || ! [[ "${hysteria2ClientDownloadSpeed}" =~ ^[0-9]+$ ]] || ((hysteria2ClientDownloadSpeed <= 0)); then
+        if [[ -n "${hysteria2ClientDownloadSpeed}" ]]; then
+            echoContent yellow " ---> 下行速度输入不合法，已回退默认值 100"
+        fi
         hysteria2ClientDownloadSpeed=100
         echoContent green "\n ---> 下行速度: ${hysteria2ClientDownloadSpeed}\n"
     fi
 
     echoContent yellow "请输入本地带宽峰值的上行速度（默认：50，单位：Mbps）"
     read -r -e -p "上行速度:" hysteria2ClientUploadSpeed
-    if [[ -z "${hysteria2ClientUploadSpeed}" ]]; then
+    if [[ -z "${hysteria2ClientUploadSpeed}" ]] || ! [[ "${hysteria2ClientUploadSpeed}" =~ ^[0-9]+$ ]] || ((hysteria2ClientUploadSpeed <= 0)); then
+        if [[ -n "${hysteria2ClientUploadSpeed}" ]]; then
+            echoContent yellow " ---> 上行速度输入不合法，已回退默认值 50"
+        fi
         hysteria2ClientUploadSpeed=50
         echoContent green "\n ---> 上行速度: ${hysteria2ClientUploadSpeed}\n"
     fi
@@ -5593,7 +5666,7 @@ addUser() {
         fi
     done
     reloadCore
-    echoContent green " ---> 添加完成"
+    echoContent green " ---> 添加完成（已有用户的 UUID 与 TUIC/AnyTLS 密码均已保留；可在 [7 -> 1 查看账号] 获取新用户链接）"
     readNginxSubscribe
     if [[ -n "${subscribePort}" ]]; then
         subscribe false
@@ -9733,7 +9806,7 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.7.2-lite"
+    echoContent green "当前版本：v3.7.6-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
     echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+WS[默认Argo临时隧道] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus

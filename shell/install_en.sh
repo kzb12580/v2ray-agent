@@ -1476,7 +1476,7 @@ selectAcmeInstallSSL() {
 acmeInstallSSL() {
     if [[ "${dnsSSLStatus}" == "true" ]]; then
 
-        sudo "$HOME/.acme.sh/acme.sh" --issue -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --dns --yes-I-know-dns-manual-mode-enough-go-ahead-please -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+        sudo "$HOME/.acme.sh/acme.sh" --issue -d "*.${dnsTLSDomain}" -d "${dnsTLSDomain}" --dns --yes-I-know-dns-manual-mode-enough-go-ahead-please -k ec-384 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
 
         local txtValue=
         txtValue=$(tail -n 10 ${V2RAY_AGENT_BASE}/tls/acme.log | grep "TXT value" | awk -F "'" '{print $2}')
@@ -1511,7 +1511,7 @@ acmeInstallSSL() {
         fi
     else
         echoContent green " ---> Generating certificate"
-        sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-256 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
+        sudo "$HOME/.acme.sh/acme.sh" --issue -d "${tlsDomain}" --standalone -k ec-384 --server "${sslType}" ${installSSLIPv6} 2>&1 | tee -a ${V2RAY_AGENT_BASE}/tls/acme.log >/dev/null
     fi
 }
 # Custom port
