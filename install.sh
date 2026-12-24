@@ -793,18 +793,143 @@ unInstallSingBox() {
     fi
 }
 
-# ==================== Cloudflare Argo 临时隧道（Quick Tunnel，无需固定隧道/域名/证书） ====================
+# ==================== 双证书模式（自签默认 / ACME 正式域名证书，可随时互切） ====================
+_certModeFile="${V2RAY_AGENT_BASE}/tls/cert_mode"
+_selfSignedSNIFile="${V2RAY_AGENT_BASE}/tls/selfsigned_sni"
+_selfSignedCert="${V2RAY_AGENT_BASE}/tls/selfsigned.crt"
+_selfSignedKey="${V2RAY_AGENT_BASE}/tls/selfsigned.key"
+
+_readCertMode() {
+    certMode="acme"
+    selfSignedSNI="www.bing.com"
+    if [[ -f "${_selfSignedSNIFile}" ]]; then
+        local _rawSni
+        _rawSni=$(head -1 "${_selfSignedSNIFile}" 2>/dev/null | tr -d '[:space:]')
+        if [[ -n "${_rawSni}" ]]; then
+            selfSignedSNI="${_rawSni}"
+        fi
+    fi
+    if [[ -f "${_certModeFile}" ]]; then
+        local _rawMode
+        _rawMode=$(head -1 "${_certModeFile}" 2>/dev/null | tr -d '[:space:]')
+        if [[ "${_rawMode}" == "selfsigned" || "${_rawMode}" == "acme" ]]; then
+            certMode="${_rawMode}"
+            return 0
+        fi
+    fi
+    if [[ -s "${_selfSignedCert}" && -s "${_selfSignedKey}" ]]; then
+        certMode="selfsigned"
+    fi
+}
+
+_generateSelfSignedCert() {
+    local _sni="${1:-}"
+    if [[ -z "${_sni}" ]]; then
+        _sni="www.bing.com"
+    fi
+    mkdir -p "${V2RAY_AGENT_BASE}/tls" >/dev/null 2>&1
+    if ! openssl ecparam -genkey -name prime256v1 -out "${_selfSignedKey}" 2>/dev/null; then
+        echoContent red " ---> 生成自签私钥失败"
+        return 1
+    fi
+    if ! openssl req -new -x509 -days 3650 -key "${_selfSignedKey}" -out "${_selfSignedCert}" \
+        -subj "/CN=${_sni}" -addext "subjectAltName=DNS:${_sni}" >/dev/null 2>&1; then
+        # 兼容极老 OpenSSL（无 -addext 参数）
+        if ! openssl req -new -x509 -days 3650 -key "${_selfSignedKey}" -out "${_selfSignedCert}" \
+            -subj "/CN=${_sni}" >/dev/null 2>&1; then
+            echoContent red " ---> 生成自签证书失败"
+            rm -f "${_selfSignedKey}" "${_selfSignedCert}" >/dev/null 2>&1
+            return 1
+        fi
+    fi
+    chmod 600 "${_selfSignedKey}"
+    chmod 644 "${_selfSignedCert}"
+    printf '%s\n' "selfsigned" >"${_certModeFile}"
+    printf '%s\n' "${_sni}" >"${_selfSignedSNIFile}"
+    certMode="selfsigned"
+    selfSignedSNI="${_sni}"
+    domain="${_sni}"
+    currentHost="${_sni}"
+    echoContent green " ---> 自签证书生成成功（10 年有效期，SNI=${_sni}，免域名 / 免 Token / 免 80 端口）"
+    return 0
+}
+
+_selectCertMode() {
+    echoContent skyBlue "\n请选择 TLS 证书模式（用于 Hysteria2 / TUIC / AnyTLS / 直连 VMess+TLS+WS）"
+    echoContent red "=============================================================="
+    echoContent yellow "1. 自签证书（默认，免域名 / 免 Token / 免 80 端口，秒级生成，即装即用）"
+    echoContent yellow "2. ACME 正式域名证书（需自有域名，支持 80 端口 standalone / DNS API，严格 TLS）"
+    echoContent red "=============================================================="
+    local _cmChoice=""
+    read -r -e -p "请选择 [默认1]:" _cmChoice
+    case "${_cmChoice}" in
+    2)
+        _selectedCertMode="acme"
+        echoContent yellow " ---> 已选择：ACME 正式域名证书（申请失败时可一键回退到自签证书）"
+        ;;
+    ""|1)
+        _selectedCertMode="selfsigned"
+        echoContent green " ---> 已选择：自签证书模式（免域名 / 免 Token / 免 80 端口）"
+        ;;
+    *)
+        echoContent yellow " ---> 未识别选项，默认使用自签证书模式"
+        _selectedCertMode="selfsigned"
+        ;;
+    esac
+}
+
+# 将当前选定的证书热应用到所有启用 TLS 的 sing-box 入站并校验重载
+_applyCertToSingBoxInbounds() {
+    local _certPath="$1"
+    local _keyPath="$2"
+    local _sni="$3"
+    local _sbDir="${V2RAY_AGENT_BASE}/sing-box/conf/config"
+    if [[ ! -d "${_sbDir}" ]]; then
+        return 0
+    fi
+    local _f _updated=false
+    for _f in "${_sbDir}/05_VMess_WS_inbounds.json" "${_sbDir}/06_hysteria2_inbounds.json" "${_sbDir}/09_tuic_inbounds.json" "${_sbDir}/13_anytls_inbounds.json"; do
+        if [[ -f "${_f}" ]] && jq -e '.inbounds[0].tls.enabled == true' "${_f}" >/dev/null 2>&1; then
+            local _tmpJson
+            _tmpJson=$(jq --arg c "${_certPath}" --arg k "${_keyPath}" --arg s "${_sni}" \
+                '.inbounds[0].tls.certificate_path = $c | .inbounds[0].tls.key_path = $k | .inbounds[0].tls.server_name = $s' "${_f}")
+            if [[ -n "${_tmpJson}" ]]; then
+                printf '%s\n' "${_tmpJson}" >"${_f}"
+                _updated=true
+            fi
+        fi
+    done
+    if [[ "${_updated}" == "true" ]]; then
+        singBoxMergeConfig
+        if ! "${V2RAY_AGENT_BASE}/sing-box/sing-box" check -c "${V2RAY_AGENT_BASE}/sing-box/conf/config.json" >/dev/null 2>&1; then
+            echoContent red " ---> [校验失败] 更新证书后 sing-box 配置校验未通过"
+            return 1
+        fi
+        handleSingBox stop
+        handleSingBox start
+        echoContent green " ---> 已将新证书应用到所有 TLS 入站并重启 sing-box（请重新查看账号 [7 -> 1] 获取最新链接）"
+    fi
+    return 0
+}
+
+# ==================== Cloudflare Argo 双隧道（默认临时免 Token，可选固定隧道，支持共存） ====================
 _argoDir="${V2RAY_AGENT_BASE}/argo"
 _argoBin="${_argoDir}/cloudflared"
 _argoLog="${_argoDir}/argo.log"
 _argoServiceName="v2ray-agent-argo"
 _argoServiceFile="/etc/systemd/system/${_argoServiceName}.service"
+_argoFixedLog="${_argoDir}/argo_fixed.log"
+_argoFixedEnv="${_argoDir}/fixed.env"
+_argoFixedDomainFile="${_argoDir}/fixed_domain"
+_argoFixedServiceName="v2ray-agent-argo-fixed"
+_argoFixedServiceFile="/etc/systemd/system/${_argoFixedServiceName}.service"
 
-# 读取当前 Argo 状态
+# 读取当前 Argo 双隧道状态
 _readArgoState() {
     argoMode=
     argoPort=
     argoDomain=
+    argoFixedDomain=
     if [[ -f "${_argoDir}/mode" ]]; then
         argoMode=$(head -1 "${_argoDir}/mode" 2>/dev/null | tr -d '[:space:]')
     fi
@@ -816,6 +941,13 @@ _readArgoState() {
         _rawDomain=$(head -1 "${_argoDir}/domain" 2>/dev/null | tr -d '[:space:]')
         if [[ "${_rawDomain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] && [[ "${_rawDomain}" != "api.trycloudflare.com" ]]; then
             argoDomain="${_rawDomain}"
+        fi
+    fi
+    if [[ -f "${_argoFixedDomainFile}" ]]; then
+        local _rawFixed
+        _rawFixed=$(head -1 "${_argoFixedDomainFile}" 2>/dev/null | tr -d '[:space:]')
+        if [[ "${_rawFixed}" =~ ^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]; then
+            argoFixedDomain="${_rawFixed}"
         fi
     fi
 }
@@ -948,11 +1080,24 @@ showInstallStatus() {
         if [[ "${currentInstallProtocolType}" == *,13,* ]]; then
             echoContent yellow "AnyTLS \c"
         fi
+        _readCertMode
+        if [[ "${certMode}" == "selfsigned" ]]; then
+            echoContent yellow "\n证书模式: 自签(${selfSignedSNI}) [免域名/可随时在菜单9切ACME]"
+        elif [[ -n "${currentHost}" ]]; then
+            echoContent green "\n证书模式: ACME(${currentHost})"
+        fi
         if [[ -f "${V2RAY_AGENT_BASE}/argo/mode" ]] && [[ "$(head -1 "${V2RAY_AGENT_BASE}/argo/mode" 2>/dev/null)" == "quick" ]]; then
             if systemctl is-active --quiet v2ray-agent-argo 2>/dev/null; then
-                echoContent green "\nArgo临时隧道: [运行中] $(head -1 "${V2RAY_AGENT_BASE}/argo/domain" 2>/dev/null)"
+                echoContent green "Argo临时隧道: [运行中] $(head -1 "${V2RAY_AGENT_BASE}/argo/domain" 2>/dev/null)"
             else
-                echoContent yellow "\nArgo临时隧道: [未运行]"
+                echoContent yellow "Argo临时隧道: [未运行]"
+            fi
+        fi
+        if [[ -f "${_argoFixedDomainFile}" ]]; then
+            if systemctl is-active --quiet "${_argoFixedServiceName}" 2>/dev/null; then
+                echoContent green "Argo固定隧道: [运行中] $(head -1 "${_argoFixedDomainFile}" 2>/dev/null)"
+            else
+                echoContent yellow "Argo固定隧道: [未运行] $(head -1 "${_argoFixedDomainFile}" 2>/dev/null)"
             fi
         fi
     fi
@@ -1450,7 +1595,8 @@ PYPROBE
 initTLSNginxConfig() {
     handleNginx stop
     echoContent skyBlue "\n进度  $1/${totalProgress} : 配置TLS证书域名（standalone/DNS模式，无需Nginx）"
-    if [[ -n "${currentHost}" && -z "${lastInstallationConfig}" ]]; then
+    _readCertMode
+    if [[ -n "${currentHost}" && -z "${lastInstallationConfig}" && "${certMode}" != "selfsigned" ]]; then
         echo
         read -r -e -p "读取到上次安装记录，是否使用上次安装时的域名 ？[y/n]:" historyDomainStatus
         if [[ "${historyDomainStatus}" == "y" ]]; then
@@ -3983,19 +4129,24 @@ _initCFVMessWSPort() {
 _selectVMessWSMode() {
     echoContent skyBlue "\n请选择 VMess+WS 接入模式"
     echoContent red "=============================================================="
-    echoContent yellow "1. CF Argo 临时隧道（默认，无需域名/证书/配置固定隧道，自动生成 *.trycloudflare.com）"
-    echoContent yellow "2. 直连 / CF 小黄云（需自有域名与 TLS 证书，监听 2087/2053/2083/2096/8443/443）"
+    echoContent yellow "1. CF Argo 临时隧道（默认，免域名 / 免证书 / 免 Token，自动分配 *.trycloudflare.com）"
+    echoContent yellow "2. CF Argo 固定隧道（可选，填入 CF Tunnel Token + 固定域名，与临时隧道可共存）"
+    echoContent yellow "3. 直连 / CF 小黄云（需自有域名与 ACME 正式证书，监听 2087/2053/2083/2096/8443/443）"
     echoContent red "=============================================================="
     local _wsModeChoice=""
     read -r -e -p "请选择 [默认1]:" _wsModeChoice
     case "${_wsModeChoice}" in
     2)
+        _selectedVMessWSMode="fixed"
+        echoContent yellow " ---> 已选择：CF Argo 固定隧道模式（装好服务后将提示输入 Token 和固定域名）"
+        ;;
+    3)
         _selectedVMessWSMode="direct"
-        echoContent yellow " ---> 已选择：直连 / CF 小黄云模式（需要域名与 TLS 证书）"
+        echoContent yellow " ---> 已选择：直连 / CF 小黄云模式（需要域名与 ACME 正式证书）"
         ;;
     ""|1)
         _selectedVMessWSMode="quick"
-        echoContent green " ---> 已选择：CF Argo 临时隧道模式（不配置固定隧道，自动申请临时域名并全链路验证）"
+        echoContent green " ---> 已选择：CF Argo 临时隧道模式（免域名 / 免 Token，自动全链路验证）"
         ;;
     *)
         echoContent yellow " ---> 未识别选项，默认使用 CF Argo 临时隧道模式"
@@ -4211,8 +4362,8 @@ _verifyArgoOriginWS() {
 _verifyArgoPublicEndpoint() {
     local _domain=$1
     local _wsPath=$2
-    if ! [[ "${_domain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] || [[ "${_domain}" == "api.trycloudflare.com" ]]; then
-        echoContent red " ---> [公网验证失败] 临时域名格式异常: ${_domain}"
+    if ! [[ "${_domain}" =~ ^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]] || [[ "${_domain}" == "api.trycloudflare.com" ]]; then
+        echoContent red " ---> [公网验证失败] 域名格式异常: ${_domain}"
         return 1
     fi
 
@@ -4480,46 +4631,239 @@ stopAndRemoveArgoTunnel() {
     return 0
 }
 
-# 菜单 10：CF Argo 临时隧道管理
+# 启动/配置 Argo 固定隧道（可选，使用 EnvironmentFile 保护 Token 不出现在进程列表，与临时隧道可共存）
+setupArgoFixedTunnel() {
+    echoContent skyBlue "\n==================== 配置并验证 CF Argo 固定隧道 ===================="
+    echoContent yellow "提示：请先在 Cloudflare Zero Trust 后台将固定隧道的 Public Hostname 回源指向 http://127.0.0.1:<WS端口>"
+
+    echoContent skyBlue "\n[步骤 1/5] 安装/校验 cloudflared 二进制"
+    if ! installCloudflared; then
+        return 1
+    fi
+
+    echoContent skyBlue "\n[步骤 2/5] 验证本地 VMess+WS 源站"
+    local _verifiedArgoPort="" _verifiedArgoPath=""
+    if ! _verifyArgoOriginWS; then
+        return 1
+    fi
+    echoContent yellow " ---> 当前本地 WS 回源地址: http://127.0.0.1:${_verifiedArgoPort}"
+
+    local _fixedToken="" _fixedDomain=""
+    read -r -e -p "请输入 Cloudflare Tunnel Token:" _fixedToken
+    _fixedToken="${_fixedToken#"${_fixedToken%%[![:space:]]*}"}"
+    _fixedToken="${_fixedToken%"${_fixedToken##*[![:space:]]}"}"
+    if [[ -z "${_fixedToken}" ]]; then
+        echoContent red " ---> [验证失败] Token 不可为空（如需免 Token 请改用临时隧道）"
+        return 1
+    fi
+    read -r -e -p "请输入该固定隧道绑定的域名 (如 ws.example.com):" _fixedDomain
+    _fixedDomain="${_fixedDomain// /}"
+    if ! [[ "${_fixedDomain}" =~ ^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]; then
+        echoContent red " ---> [验证失败] 域名格式不合法: ${_fixedDomain}"
+        return 1
+    fi
+
+    echoContent skyBlue "\n[步骤 3/5] 写入受保护环境文件并启动 ${_argoFixedServiceName}"
+    mkdir -p "${_argoDir}" >/dev/null 2>&1
+    systemctl stop "${_argoFixedServiceName}" >/dev/null 2>&1 || true
+    rm -f "${_argoFixedLog}" >/dev/null 2>&1
+    touch "${_argoFixedLog}"
+    chmod 600 "${_argoFixedLog}"
+    printf 'TUNNEL_TOKEN=%s\n' "${_fixedToken}" >"${_argoFixedEnv}"
+    chmod 600 "${_argoFixedEnv}"
+
+    cat <<EOF >"${_argoFixedServiceFile}"
+[Unit]
+Description=Cloudflare Argo Fixed Tunnel for v2ray-agent VMess+WS
+After=network-online.target sing-box.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=${_argoFixedEnv}
+ExecStart=${_argoBin} tunnel --no-autoupdate --protocol http2 run --logfile ${_argoFixedLog}
+Restart=always
+RestartSec=5
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+    systemctl daemon-reload
+    systemctl enable "${_argoFixedServiceName}" >/dev/null 2>&1 || true
+    if ! systemctl restart "${_argoFixedServiceName}"; then
+        echoContent red " ---> [验证失败] ${_argoFixedServiceName} 启动失败"
+        journalctl -u "${_argoFixedServiceName}" -n 20 --no-pager 2>/dev/null || true
+        return 1
+    fi
+    sleep 2
+    if ! systemctl is-active --quiet "${_argoFixedServiceName}"; then
+        echoContent red " ---> [验证失败] ${_argoFixedServiceName} 未处于 active 状态（请核对 Token）"
+        [[ -s "${_argoFixedLog}" ]] && tail -n 20 "${_argoFixedLog}"
+        return 1
+    fi
+    echoContent green " ---> [验证通过] ${_argoFixedServiceName} 运行中"
+
+    echoContent skyBlue "\n[步骤 4/5] 等待 Cloudflare 边缘注册连接"
+    local _fw=0
+    while ((_fw < 20)); do
+        if grep -q "Registered tunnel connection" "${_argoFixedLog}" 2>/dev/null; then
+            echoContent green " ---> [验证通过] 已建立固定隧道连接 (${_fw}s)"
+            break
+        fi
+        sleep 1
+        _fw=$((_fw + 1))
+    done
+    printf '%s\n' "${_fixedDomain}" >"${_argoFixedDomainFile}"
+    chmod 600 "${_argoFixedDomainFile}"
+
+    echoContent skyBlue "\n[步骤 5/5] 验证固定域名 DNS 与公网 HTTPS/WSS 连通性"
+    _verifyArgoPublicEndpoint "${_fixedDomain}" "${_verifiedArgoPath}" || true
+    echoContent green " ---> 固定隧道部署完成！域名: https://${_fixedDomain}（客户端端口 443，开启 TLS）"
+    return 0
+}
+
+stopAndRemoveArgoFixedTunnel() {
+    local _quiet=${1:-false}
+    systemctl stop "${_argoFixedServiceName}" >/dev/null 2>&1 || true
+    systemctl disable "${_argoFixedServiceName}" >/dev/null 2>&1 || true
+    rm -f "${_argoFixedServiceFile}" "${_argoFixedEnv}" "${_argoFixedDomainFile}" "${_argoFixedLog}" >/dev/null 2>&1
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    if [[ "${_quiet}" != "true" ]]; then
+        echoContent green " ---> [验证通过] Argo 固定隧道已停止并清理"
+    fi
+}
+
+# 菜单 9：双证书管理（自签 / ACME 正式域名证书随时互切）
+switchCertModeMenu() {
+    readInstallType
+    readInstallProtocolType
+    readConfigHostPathUUID
+    _readCertMode
+    echoContent skyBlue "\n==================== 证书管理（自签 / ACME 双证书切换） ===================="
+    if [[ "${certMode}" == "selfsigned" ]]; then
+        echoContent yellow "当前模式: 自签证书 (SNI=${selfSignedSNI}) [免域名/免 Token，客户端自动 insecure=1]"
+    else
+        echoContent green "当前模式: ACME 正式域名证书 (${currentHost:-未配置}) [严格 TLS，insecure=0]"
+    fi
+    echoContent red "============================================================================"
+    echoContent yellow "1. 切换 / 重新生成 自签证书（免域名 / 免 Token / 免 80 端口）"
+    echoContent yellow "2. 申请 / 切换到 ACME 正式域名证书（standalone 或 DNS API）"
+    echoContent yellow "3. 检测 / 续期当前 ACME 证书"
+    echoContent yellow "0. 返回主菜单"
+    echoContent red "============================================================================"
+    read -r -e -p "请选择:" _certChoice
+    case "${_certChoice}" in
+    1)
+        local _newSni=""
+        read -r -e -p "请输入自签证书伪装 SNI [回车默认 www.bing.com]:" _newSni
+        _generateSelfSignedCert "${_newSni:-www.bing.com}" || return 1
+        _applyCertToSingBoxInbounds "${_selfSignedCert}" "${_selfSignedKey}" "${selfSignedSNI}"
+        ;;
+    2)
+        if [[ ! -d "$HOME/.acme.sh" ]]; then
+            local _skipAcmeInstall=false
+            totalProgress=3
+            installTools 1
+        fi
+        initTLSNginxConfig 1
+        if installTLS 2; then
+            mkdir -p "${V2RAY_AGENT_BASE}/tls" >/dev/null 2>&1
+            printf '%s\n' "acme" >"${_certModeFile}"
+            certMode="acme"
+            _applyCertToSingBoxInbounds "${V2RAY_AGENT_BASE}/tls/${domain}.crt" "${V2RAY_AGENT_BASE}/tls/${domain}.key" "${domain}"
+            installCronTLS 3
+        else
+            echoContent yellow " ---> ACME 证书申请未成功，保留当前证书模式 (${certMode})"
+        fi
+        ;;
+    3)
+        if [[ "${certMode}" == "selfsigned" ]]; then
+            echoContent yellow " ---> 当前为自签证书（10 年有效期），无需续期；如需正式域名证书请选择 [2]"
+        else
+            renewalTLS 1
+        fi
+        ;;
+    0)
+        menu
+        ;;
+    *)
+        echoContent red " ---> 无效选项"
+        ;;
+    esac
+}
+
+# 菜单 10：CF Argo 双隧道管理（临时默认 + 可选固定，支持共存）
 manageArgoMenu() {
     readInstallType
     readInstallProtocolType
-    echoContent skyBlue "\n==================== CF Argo 临时隧道管理 ===================="
+    echoContent skyBlue "\n==================== CF Argo 隧道管理（临时 / 固定双隧道） ===================="
     _readArgoState
     if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
-        echoContent green "当前状态: 运行中 | 临时域名: ${argoDomain:-等待分配}"
+        echoContent green "临时隧道: [运行中] ${argoDomain:-等待分配}"
     else
-        echoContent yellow "当前状态: 未运行"
+        echoContent yellow "临时隧道: [未运行]"
     fi
-    echoContent red "=============================================================="
-    echoContent yellow "1.启动 / 重启临时 Argo 隧道（自动分配 *.trycloudflare.com 并全链路验证）"
-    echoContent yellow "2.全面验证当前隧道状态（二进制 / 服务 / 源站WS / DNS / 公网HTTPS-WS）"
-    echoContent yellow "3.查看当前临时域名与账号节点链接"
-    echoContent yellow "4.查看 Argo 日志（最近 30 行）"
-    echoContent yellow "5.停止并移除 Argo 临时隧道"
+    if systemctl is-active --quiet "${_argoFixedServiceName}" 2>/dev/null; then
+        echoContent green "固定隧道: [运行中] ${argoFixedDomain:-未记录域名}"
+    else
+        echoContent yellow "固定隧道: [未运行]"
+    fi
+    echoContent red "================================================================================"
+    echoContent yellow "1.启动 / 重启临时 Argo 隧道（免 Token，自动分配 *.trycloudflare.com 并全链路验证）"
+    echoContent yellow "2.配置 / 重启固定 Argo 隧道（可选，需 CF Tunnel Token + 域名，可与临时共存）"
+    echoContent yellow "3.全面验证隧道状态（临时 + 固定）"
+    echoContent yellow "4.查看当前 Argo 节点链接"
+    echoContent yellow "5.查看 Argo 日志（最近 30 行）"
+    echoContent yellow "6.停止并移除临时 Argo 隧道"
+    echoContent yellow "7.停止并移除固定 Argo 隧道"
     echoContent yellow "0.返回主菜单"
-    echoContent red "=============================================================="
+    echoContent red "================================================================================"
     read -r -e -p "请选择:" _argoChoice
     case "${_argoChoice}" in
     1)
         setupArgoQuickTunnel
         ;;
     2)
-        verifyArgoTunnelStatus
+        setupArgoFixedTunnel
         ;;
     3)
+        verifyArgoTunnelStatus || true
+        if [[ -n "${argoFixedDomain}" ]]; then
+            echoContent skyBlue "\n--- 验证固定隧道 (${argoFixedDomain}) ---"
+            if systemctl is-active --quiet "${_argoFixedServiceName}" 2>/dev/null; then
+                local _fPath
+                _fPath=$(jq -r '.inbounds[0].transport.path // "/"' "${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json" 2>/dev/null || echo "/")
+                _verifyArgoPublicEndpoint "${argoFixedDomain}" "${_fPath}" || true
+            else
+                echoContent red " ---> 固定隧道服务 ${_argoFixedServiceName} 未运行"
+            fi
+        fi
+        ;;
+    4)
         readConfigHostPathUUID
         showAccounts 1
         ;;
-    4)
+    5)
         if [[ -s "${_argoLog}" ]]; then
+            echoContent skyBlue "--- 临时隧道日志 ---"
             tail -n 30 "${_argoLog}"
-        else
-            echoContent yellow " ---> 暂无 Argo 日志文件 (${_argoLog})"
+        fi
+        if [[ -s "${_argoFixedLog}" ]]; then
+            echoContent skyBlue "--- 固定隧道日志 ---"
+            tail -n 30 "${_argoFixedLog}"
+        fi
+        if [[ ! -s "${_argoLog}" && ! -s "${_argoFixedLog}" ]]; then
+            echoContent yellow " ---> 暂无 Argo 日志文件"
         fi
         ;;
-    5)
+    6)
         stopAndRemoveArgoTunnel
+        ;;
+    7)
+        stopAndRemoveArgoFixedTunnel
         ;;
     0)
         menu
@@ -4811,11 +5155,23 @@ initSingBoxConfig() {
     echo
     local uuid=
     local addClientsStatus=
+    _readCertMode
+    local _activeCertMode="${_selectedCertMode:-${certMode:-selfsigned}}"
     local sslDomain=
-    if [[ -n "${domain}" ]]; then
-        sslDomain="${domain}"
-    elif [[ -n "${currentHost}" ]]; then
-        sslDomain="${currentHost}"
+    local _tlsCertPath=
+    local _tlsKeyPath=
+    if [[ "${_activeCertMode}" == "selfsigned" ]]; then
+        sslDomain="${selfSignedSNI:-www.bing.com}"
+        _tlsCertPath="${_selfSignedCert}"
+        _tlsKeyPath="${_selfSignedKey}"
+    else
+        if [[ -n "${domain}" ]]; then
+            sslDomain="${domain}"
+        elif [[ -n "${currentHost}" ]]; then
+            sslDomain="${currentHost}"
+        fi
+        _tlsCertPath="${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt"
+        _tlsKeyPath="${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
     fi
     if [[ -n "${currentUUID}" && -z "${lastInstallationConfig}" ]]; then
         read -r -e -p "读取到上次用户配置，是否使用上次安装的配置 ？[y/n]:" historyUUIDStatus
@@ -4863,18 +5219,18 @@ initSingBoxConfig() {
               "${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json" >/dev/null 2>&1
     fi
 
-    # VMess+WS（默认 CF Argo 临时隧道，无需固定隧道/域名/证书；可选直连/CF 小黄云 TLS）
+    # VMess+WS（默认 CF Argo 临时隧道，可选固定隧道或直连/CF 小黄云 TLS）
     if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
         _readArgoState
         local _wsMode="${_selectedVMessWSMode:-${argoMode:-quick}}"
-        if [[ "${_wsMode}" != "direct" ]]; then
+        if [[ "${_wsMode}" != "direct" && "${_wsMode}" != "fixed" ]]; then
             _wsMode="quick"
             _selectedVMessWSMode="quick"
         fi
         randomPathFunction
         local _wsPath="/${currentPath#/}"
-        if [[ "${_wsMode}" == "quick" ]]; then
-            echoContent yellow "\n============= 配置 VMess+WS (CF Argo 临时隧道，无需固定隧道) =============\n"
+        if [[ "${_wsMode}" == "quick" || "${_wsMode}" == "fixed" ]]; then
+            echoContent yellow "\n============= 配置 VMess+WS (CF Argo ${_wsMode} 隧道本地源站) =============\n"
             local _localWSPort=""
             if [[ -n "${argoPort}" && -n "${lastInstallationConfig}" ]]; then
                 _localWSPort="${argoPort}"
@@ -4905,10 +5261,16 @@ initSingBoxConfig() {
 }
 EOF
             mkdir -p "${_argoDir}" >/dev/null 2>&1
-            printf '%s\n' "quick" >"${_argoDir}/mode"
-            printf '%s\n' "${_localWSPort}" >"${_argoDir}/port"
-            chmod 600 "${_argoDir}/mode" "${_argoDir}/port"
-            echoContent yellow " ---> 启动 sing-box 后将自动部署并全链路验证 Argo 临时隧道（*.trycloudflare.com）"
+            if [[ "${_wsMode}" == "quick" ]]; then
+                printf '%s\n' "quick" >"${_argoDir}/mode"
+                printf '%s\n' "${_localWSPort}" >"${_argoDir}/port"
+                chmod 600 "${_argoDir}/mode" "${_argoDir}/port"
+                echoContent yellow " ---> 启动 sing-box 后将自动部署并全链路验证 Argo 临时隧道（*.trycloudflare.com）"
+            else
+                printf '%s\n' "${_localWSPort}" >"${_argoDir}/fixed_port"
+                chmod 600 "${_argoDir}/fixed_port"
+                echoContent yellow " ---> 启动 sing-box 后将配置并验证 Argo 固定隧道（如同时需要临时隧道可在菜单 10 -> 1 一并开启）"
+            fi
         else
             echoContent yellow "\n================== 配置 VMess+TLS+WS (CF小黄云直连) ==================\n"
             stopAndRemoveArgoTunnel true
@@ -4932,8 +5294,8 @@ EOF
           "tls":{
             "server_name": "${sslDomain}",
             "enabled": true,
-            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
+            "certificate_path": "${_tlsCertPath}",
+            "key_path": "${_tlsKeyPath}"
           },
           "transport": {
             "type": "ws",
@@ -5017,8 +5379,8 @@ EOF
                 "alpn": [
                     "h3"
                 ],
-                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
+                "certificate_path": "${_tlsCertPath}",
+                "key_path": "${_tlsKeyPath}"
             }
         }
     ]
@@ -5051,8 +5413,8 @@ EOF
                 "alpn": [
                     "h3"
                 ],
-                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
+                "certificate_path": "${_tlsCertPath}",
+                "key_path": "${_tlsKeyPath}"
             }
         }
     ]
@@ -5080,8 +5442,8 @@ EOF
             "tls": {
                 "enabled": true,
                 "server_name":"${sslDomain}",
-                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
+                "certificate_path": "${_tlsCertPath}",
+                "key_path": "${_tlsKeyPath}"
             }
         }
     ]
@@ -5351,6 +5713,16 @@ EOF
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=trojan%3a%2f%2f${id}%40${add}%3a${port}%3Fencryption%3Dnone%26fp%3Dchrome%26security%3Dtls%26peer%3d${currentHost}%26type%3Dgrpc%26sni%3d${currentHost}%26path%3D${currentPath}trojangrpc%26alpn%3Dh2%26serviceName%3D${currentPath}trojangrpc%23${email}\n"
 
     elif [[ "${type}" == "hysteria" ]]; then
+        _readCertMode
+        local _cAddr="${currentHost}" _cURIAddr="${currentHost}" _cSNI="${currentHost}" _insNum=0 _insBool=false
+        if [[ "${certMode}" == "selfsigned" ]]; then
+            _cAddr="$(getPublicIP)"
+            _cURIAddr="${_cAddr}"
+            [[ "${_cAddr}" == *:* ]] && _cURIAddr="[${_cAddr}]"
+            _cSNI="${selfSignedSNI:-www.bing.com}"
+            _insNum=1
+            _insBool=true
+        fi
         echoContent yellow " ---> Hysteria(TLS)"
         local clashMetaPortContent="port: ${port}"
         local multiPort=
@@ -5361,31 +5733,32 @@ EOF
             multiPortEncode="mport%3D${port}%26"
         fi
 
-        echoContent green "    hysteria2://${id}@${currentHost}:${singBoxHysteria2Port}?${multiPort}peer=${currentHost}&insecure=0&sni=${currentHost}&alpn=h3#${email}\n"
+        echoContent green "    hysteria2://${id}@${_cURIAddr}:${singBoxHysteria2Port}?${multiPort}peer=${_cSNI}&insecure=${_insNum}&sni=${_cSNI}&alpn=h3#${email}\n"
         cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
-hysteria2://${id}@${currentHost}:${singBoxHysteria2Port}?${multiPort}peer=${currentHost}&insecure=0&sni=${currentHost}&alpn=h3#${email}
+hysteria2://${id}@${_cURIAddr}:${singBoxHysteria2Port}?${multiPort}peer=${_cSNI}&insecure=${_insNum}&sni=${_cSNI}&alpn=h3#${email}
 EOF
         echoContent yellow " ---> v2rayN(hysteria+TLS)"
-        echo "{\"server\": \"${currentHost}:${port}\",\"socks5\": { \"listen\": \"127.0.0.1:7798\", \"timeout\": 300},\"auth\":\"${id}\",\"tls\":{\"sni\":\"${currentHost}\"}}" | jq
+        echo "{\"server\": \"${_cURIAddr}:${port}\",\"socks5\": { \"listen\": \"127.0.0.1:7798\", \"timeout\": 300},\"auth\":\"${id}\",\"tls\":{\"sni\":\"${_cSNI}\",\"insecure\":${_insBool}}}" | jq
 
         cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
     type: hysteria2
-    server: ${currentHost}
+    server: ${_cAddr}
     ${clashMetaPortContent}
     password: ${id}
     alpn:
         - h3
-    sni: ${currentHost}
+    sni: ${_cSNI}
+    skip-cert-verify: ${_insBool}
     up: "${hysteria2ClientUploadSpeed} Mbps"
     down: "${hysteria2ClientDownloadSpeed} Mbps"
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"hysteria2\",\"server\":\"${currentHost}\",\"server_port\":${singBoxHysteria2Port},\"up_mbps\":${hysteria2ClientUploadSpeed},\"down_mbps\":${hysteria2ClientDownloadSpeed},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"alpn\":[\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"hysteria2\",\"server\":\"${_cAddr}\",\"server_port\":${singBoxHysteria2Port},\"up_mbps\":${hysteria2ClientUploadSpeed},\"down_mbps\":${hysteria2ClientDownloadSpeed},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${_cSNI}\",\"insecure\":${_insBool},\"alpn\":[\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
         echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Hysteria2(TLS)"
-        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=hysteria2%3A%2F%2F${id}%40${currentHost}%3A${singBoxHysteria2Port}%3F${multiPortEncode}peer%3D${currentHost}%26insecure%3D0%26sni%3D${currentHost}%26alpn%3Dh3%23${email}\n"
+        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=hysteria2%3A%2F%2F${id}%40${_cURIAddr}%3A${singBoxHysteria2Port}%3F${multiPortEncode}peer%3D${_cSNI}%26insecure%3D${_insNum}%26sni%3D${_cSNI}%26alpn%3Dh3%23${email}\n"
 
     elif [[ "${type}" == "vlessReality" ]]; then
         local realityServerName=${xrayVLESSRealityServerName}
@@ -5471,6 +5844,16 @@ EOF
         echoContent yellow " ---> 二维码 VLESS(VLESS+reality+uTLS+gRPC)"
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40$(getPublicIP)%3A${port}%3Fencryption%3Dnone%26security%3Dreality%26type%3Dgrpc%26sni%3D${realityServerName}%26fp%3Dchrome%26pbk%3D${publicKey}%26sid%3D${realityShortId}%26path%3Dgrpc%26serviceName%3Dgrpc%23${email}\n"
     elif [[ "${type}" == "tuic" ]]; then
+        _readCertMode
+        local _cAddr="${currentHost}" _cURIAddr="${currentHost}" _cSNI="${currentHost}" _insNum=0 _insBool=false
+        if [[ "${certMode}" == "selfsigned" ]]; then
+            _cAddr="$(getPublicIP)"
+            _cURIAddr="${_cAddr}"
+            [[ "${_cAddr}" == *:* ]] && _cURIAddr="[${_cAddr}]"
+            _cSNI="${selfSignedSNI:-www.bing.com}"
+            _insNum=1
+            _insBool=true
+        fi
         local tuicUUID=
         tuicUUID=$(echo "${id}" | awk -F "[_]" '{print $1}')
 
@@ -5483,17 +5866,17 @@ EOF
         fi
 
         echoContent yellow " ---> 格式化明文(Tuic+TLS)"
-        echoContent green "    协议类型:Tuic,地址:${currentHost},端口：${port},uuid：${tuicUUID},password：${tuicPassword},congestion-controller:${tuicAlgorithm},alpn: h3,账户名:${email}\n"
+        echoContent green "    协议类型:Tuic,地址:${_cAddr},端口：${port},uuid：${tuicUUID},password：${tuicPassword},congestion-controller:${tuicAlgorithm},alpn: h3,sni:${_cSNI},insecure:${_insNum},账户名:${email}\n"
 
         cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
-tuic://${tuicUUID}:${tuicPassword}@${currentHost}:${port}?congestion_control=${tuicAlgorithm}&alpn=h3&sni=${currentHost}&udp_relay_mode=quic&allow_insecure=0#${email}
+tuic://${tuicUUID}:${tuicPassword}@${_cURIAddr}:${port}?congestion_control=${tuicAlgorithm}&alpn=h3&sni=${_cSNI}&udp_relay_mode=quic&allow_insecure=${_insNum}#${email}
 EOF
         echoContent yellow " ---> v2rayN(Tuic+TLS)"
-        echo "{\"relay\": {\"server\": \"${currentHost}:${port}\",\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"ip\": \"${currentHost}\",\"congestion_control\": \"${tuicAlgorithm}\",\"alpn\": [\"h3\"]},\"local\": {\"server\": \"127.0.0.1:7798\"},\"log_level\": \"warn\"}" | jq
+        echo "{\"relay\": {\"server\": \"${_cURIAddr}:${port}\",\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"ip\": \"${_cAddr}\",\"congestion_control\": \"${tuicAlgorithm}\",\"alpn\": [\"h3\"]},\"local\": {\"server\": \"127.0.0.1:7798\"},\"log_level\": \"warn\"}" | jq
 
         cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/clashMeta/${user}"
   - name: "${email}"
-    server: ${currentHost}
+    server: ${_cAddr}
     type: tuic
     port: ${port}
     uuid: ${tuicUUID}
@@ -5503,14 +5886,15 @@ EOF
     congestion-controller: ${tuicAlgorithm}
     disable-sni: true
     reduce-rtt: true
-    sni: ${currentHost}
+    skip-cert-verify: ${_insBool}
+    sni: ${_cSNI}
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"tuic\",\"server\": \"${currentHost}\",\"server_port\": ${port},\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"congestion_control\": \"${tuicAlgorithm}\",\"tls\": {\"enabled\": true,\"server_name\": \"${currentHost}\",\"alpn\": [\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\": \"tuic\",\"server\": \"${_cAddr}\",\"server_port\": ${port},\"uuid\": \"${tuicUUID}\",\"password\": \"${tuicPassword}\",\"congestion_control\": \"${tuicAlgorithm}\",\"tls\": {\"enabled\": true,\"server_name\": \"${_cSNI}\",\"insecure\": ${_insBool},\"alpn\": [\"h3\"]}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
         echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 Tuic"
-        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=tuic%3A%2F%2F${tuicUUID}%3A${tuicPassword}%40${currentHost}%3A${port}%3Fcongestion_control%3D${tuicAlgorithm}%26alpn%3Dh3%26sni%3D${currentHost}%26udp_relay_mode%3Dquic%26allow_insecure%3D0%23${email}\n"
+        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=tuic%3A%2F%2F${tuicUUID}%3A${tuicPassword}%40${_cURIAddr}%3A${port}%3Fcongestion_control%3D${tuicAlgorithm}%26alpn%3Dh3%26sni%3D${_cSNI}%26udp_relay_mode%3Dquic%26allow_insecure%3D${_insNum}%23${email}\n"
         if [[ "${coreInstallType}" == "2" ]]; then
             checkEmail=$(jq -r --arg currentEmail "$currentCustomEmail" ".inbounds[0].users[] | select(.name == \$currentEmail) | .name" ${configPath}${frontingType}.json)
         fi
@@ -5520,22 +5904,32 @@ EOF
             exit 0
         fi
     elif [[ "${type}" == "anytls" ]]; then
+        _readCertMode
+        local _cAddr="${currentHost}" _cURIAddr="${currentHost}" _cSNI="${currentHost}" _insNum=0 _insBool=false
+        if [[ "${certMode}" == "selfsigned" ]]; then
+            _cAddr="$(getPublicIP)"
+            _cURIAddr="${_cAddr}"
+            [[ "${_cAddr}" == *:* ]] && _cURIAddr="[${_cAddr}]"
+            _cSNI="${selfSignedSNI:-www.bing.com}"
+            _insNum=1
+            _insBool=true
+        fi
 
         echoContent yellow " ---> 通用格式(AnyTLS)"
-        echoContent green "    anytls://${id}@${currentHost}:${port}?security=tls&sni=${currentHost}&fp=chrome#${email}\n"
+        echoContent green "    anytls://${id}@${_cURIAddr}:${port}?security=tls&sni=${_cSNI}&insecure=${_insNum}&fp=chrome#${email}\n"
 
         echoContent yellow " ---> 格式化明文(AnyTLS)"
-        echoContent green "协议类型:AnyTLS，地址:${currentHost}，端口:${port}，密码:${id}，SNI:${currentHost}，账户名:${email}\n"
+        echoContent green "协议类型:AnyTLS，地址:${_cAddr}，端口:${port}，密码:${id}，SNI:${_cSNI}，insecure:${_insNum}，账户名:${email}\n"
 
         cat <<EOF >>"${V2RAY_AGENT_BASE}/subscribe_local/default/${user}"
-anytls://${id}@${currentHost}:${port}?security=tls&sni=${currentHost}&fp=chrome#${email}
+anytls://${id}@${_cURIAddr}:${port}?security=tls&sni=${_cSNI}&insecure=${_insNum}&fp=chrome#${email}
 EOF
 
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"anytls\",\"server\":\"${currentHost}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"anytls\",\"server\":\"${_cAddr}\",\"server_port\":${port},\"password\":\"${id}\",\"tls\":{\"enabled\":true,\"server_name\":\"${_cSNI}\",\"insecure\":${_insBool},\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
         echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
         echoContent yellow " ---> 二维码 AnyTLS"
-        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=anytls%3A%2F%2F${id}%40${currentHost}%3A${port}%3Fsecurity%3Dtls%26sni%3D${currentHost}%26fp%3Dchrome%23${email}\n"
+        echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=anytls%3A%2F%2F${id}%40${_cURIAddr}%3A${port}%3Fsecurity%3Dtls%26sni%3D${_cSNI}%26insecure%3D${_insNum}%26fp%3Dchrome%23${email}\n"
     fi
 }
 
@@ -8076,6 +8470,7 @@ customSingBoxInstall() {
     selectCustomInstallType="${normalized}"
 
     _selectedVMessWSMode=""
+    _selectedCertMode="selfsigned"
     if [[ "${selectCustomInstallType}" == *,3,* ]]; then
         _selectVMessWSMode
     fi
@@ -8088,37 +8483,61 @@ customSingBoxInstall() {
     elif [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "direct" ]]; then
         needTLS=true
     fi
-    local _skipAcmeInstall=false
-    if [[ "${needTLS}" != "true" ]]; then
-        _skipAcmeInstall=true
+    local _skipAcmeInstall=true
+    if [[ "${needTLS}" == "true" ]]; then
+        if [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "direct" ]]; then
+            _selectedCertMode="acme"
+            echoContent yellow " ---> 直连/CF小黄云模式需要使用 ACME 正式域名证书"
+        else
+            _selectCertMode
+        fi
+        if [[ "${_selectedCertMode}" == "acme" ]]; then
+            _skipAcmeInstall=false
+        fi
     fi
 
     local _step=1
-    if [[ "${needTLS}" == "true" ]]; then
+    if [[ "${needTLS}" == "true" && "${_selectedCertMode}" == "acme" ]]; then
         totalProgress=8
+    elif [[ "${needTLS}" == "true" ]]; then
+        totalProgress=7
     else
         totalProgress=6
     fi
     installTools "${_step}"
     if [[ "${needTLS}" == "true" ]]; then
-        if [[ -n "${btDomain}" ]]; then
+        if [[ "${_selectedCertMode}" == "selfsigned" ]]; then
+            _step=$((_step + 1))
+            echoContent skyBlue "\n进度  ${_step}/${totalProgress} : 生成自签证书（免域名 / 免 Token）"
+            _generateSelfSignedCert "www.bing.com" || return 1
+        elif [[ -n "${btDomain}" ]]; then
             echoContent skyBlue "\n进度  2/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
+            _step=3
         else
             initTLSNginxConfig 2
-            installTLS 3
+            if installTLS 3; then
+                printf '%s\n' "acme" >"${_certModeFile}"
+                certMode="acme"
+            else
+                local _fb="y"
+                read -r -e -p "ACME 证书申请未成功，是否自动回退到自签证书继续完成安装？[Y/n]:" _fb
+                if [[ "${_fb}" == "n" || "${_fb}" == "N" ]]; then
+                    return 1
+                fi
+                _selectedCertMode="selfsigned"
+                _generateSelfSignedCert "www.bing.com" || return 1
+            fi
+            _step=3
         fi
-        _step=4
-    else
-        _step=2
     fi
-
+    _step=$((_step + 1))
     installSingBox "${_step}"
     _step=$((_step + 1))
     installSingBoxService "${_step}"
     _step=$((_step + 1))
     initSingBoxConfig custom "${_step}"
     cleanUp xrayDel
-    if [[ "${needTLS}" == "true" ]]; then
+    if [[ "${needTLS}" == "true" && "${_selectedCertMode}" == "acme" ]]; then
         _step=$((_step + 1))
         installCronTLS "${_step}"
     fi
@@ -8128,6 +8547,8 @@ customSingBoxInstall() {
     handleSingBox start
     if [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "quick" ]]; then
         setupArgoQuickTunnel || echoContent yellow " ---> 临时 Argo 隧道未完全通过验证，稍后可通过菜单 10 重试或排查"
+    elif [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "fixed" ]]; then
+        setupArgoFixedTunnel || echoContent yellow " ---> 固定 Argo 隧道未完成验证，稍后可通过菜单 10 -> 2 重试，或 10 -> 1 改用临时隧道"
     fi
     _step=$((_step + 1))
     checkGFWStatue "${_step}"
@@ -8225,37 +8646,77 @@ xrayCoreInstall() {
     installXrayReality
 }
 
-# sing-box 五协议全量安装（VMess+WS[默认Argo临时隧道] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
+# sing-box 五协议全量安装（默认自签证书 + Argo临时隧道：零域名/零Token/一路回车直装！）
 singBoxInstall() {
+    _selectedCertMode="selfsigned"
     _selectedVMessWSMode=""
+    _selectCertMode
     _selectVMessWSMode
+    if [[ "${_selectedVMessWSMode}" == "direct" && "${_selectedCertMode}" == "selfsigned" ]]; then
+        echoContent yellow " ---> 直连 / CF 小黄云模式需要正式域名证书，已自动切换为 ACME 证书模式"
+        _selectedCertMode="acme"
+    fi
     readLastInstallationConfig
     unInstallSubscribe
     selectCustomInstallType=",3,6,7,9,13,"
-    local _skipAcmeInstall=false
-    totalProgress=8
-    installTools 2
-
-    if [[ -n "${btDomain}" ]]; then
-        echoContent skyBlue "\n进度  3/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
+    local _skipAcmeInstall=true
+    if [[ "${_selectedCertMode}" == "acme" ]]; then
+        _skipAcmeInstall=false
+        totalProgress=8
     else
-        initTLSNginxConfig 3
-        installTLS 4
+        totalProgress=6
+    fi
+    local _step=1
+    installTools "${_step}"
+
+    if [[ "${_selectedCertMode}" == "selfsigned" ]]; then
+        _step=$((_step + 1))
+        echoContent skyBlue "\n进度  ${_step}/${totalProgress} : 生成自签证书（免域名 / 免 Token / 免 80 端口）"
+        _generateSelfSignedCert "www.bing.com" || return 1
+    elif [[ -n "${btDomain}" ]]; then
+        echoContent skyBlue "\n进度  2/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
+        _step=3
+    else
+        initTLSNginxConfig 2
+        if installTLS 3; then
+            printf '%s\n' "acme" >"${_certModeFile}"
+            certMode="acme"
+        else
+            local _fb="y"
+            read -r -e -p "ACME 证书申请未成功，是否自动回退到自签证书继续完成安装？[Y/n]:" _fb
+            if [[ "${_fb}" == "n" || "${_fb}" == "N" ]]; then
+                return 1
+            fi
+            _selectedCertMode="selfsigned"
+            _generateSelfSignedCert "www.bing.com" || return 1
+        fi
+        _step=3
     fi
 
-    installSingBox 5
-    installSingBoxService 6
-    initSingBoxConfig custom 7
+    _step=$((_step + 1))
+    installSingBox "${_step}"
+    _step=$((_step + 1))
+    installSingBoxService "${_step}"
+    _step=$((_step + 1))
+    initSingBoxConfig custom "${_step}"
 
     cleanUp xrayDel
-    installCronTLS 8
+    if [[ "${_selectedCertMode}" == "acme" ]]; then
+        _step=$((_step + 1))
+        installCronTLS "${_step}"
+    fi
 
-    handleSingBox stop
+    if systemctl is-active --quiet sing-box 2>/dev/null || pgrep -f "sing-box/sing-box" >/dev/null 2>&1; then
+        handleSingBox stop
+    fi
     handleSingBox start
     if [[ "${_selectedVMessWSMode}" == "quick" ]]; then
         setupArgoQuickTunnel || echoContent yellow " ---> 临时 Argo 隧道未完全通过验证，稍后可通过菜单 10 重试或排查"
+    elif [[ "${_selectedVMessWSMode}" == "fixed" ]]; then
+        setupArgoFixedTunnel || echoContent yellow " ---> 固定 Argo 隧道未完成验证，稍后可通过菜单 10 -> 2 重试，或 10 -> 1 改用临时隧道"
     fi
-    showAccounts 8
+    _step=$((_step + 1))
+    showAccounts "${_step}"
 }
 
 # 核心管理
@@ -8315,47 +8776,78 @@ showAccounts() {
         local _wsAddrList="${currentCDNAddress}"
         local _wsPort="${singBoxVMessWSPort}"
 
-        if [[ "${argoMode}" == "quick" ]]; then
-            echoContent skyBlue "\n==================== VMess WS [CF Argo 临时隧道] ====================\n"
-            if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
-                local _liveDomain=""
-                _liveDomain=$(_extractArgoQuickDomain "${_argoLog}" || true)
-                if [[ -n "${_liveDomain}" ]]; then
-                    argoDomain="${_liveDomain}"
-                    printf '%s\n' "${_liveDomain}" >"${_argoDir}/domain"
-                fi
-                echoContent green " ---> Argo 状态: [运行中] 临时域名: ${argoDomain:-尚未分配}"
-            else
-                echoContent yellow " ---> Argo 状态: [未运行]，可通过菜单 10 -> 1 启动并验证"
-            fi
-            echoContent yellow " ---> 提示：重启 VPS 或 Argo 服务会生成新的 *.trycloudflare.com 临时域名，届时请重新查看链接"
-            _wsPort="443"
-            _wsHost="${argoDomain}"
-            if [[ -f "${V2RAY_AGENT_BASE}/cdn" ]] && [[ -n "$(head -1 "${V2RAY_AGENT_BASE}/cdn" 2>/dev/null)" ]]; then
-                _wsAddrList=$(head -1 "${V2RAY_AGENT_BASE}/cdn")
-            else
-                _wsAddrList="${argoDomain}"
-            fi
-        else
-            echoContent skyBlue "\n================================ VMess WS TLS [CF小黄云]  ================================\n"
+        local _customCDN=""
+        if [[ -f "${V2RAY_AGENT_BASE}/cdn" ]] && [[ -n "$(head -1 "${V2RAY_AGENT_BASE}/cdn" 2>/dev/null)" ]]; then
+            _customCDN=$(head -1 "${V2RAY_AGENT_BASE}/cdn")
         fi
+        local _wsTlsEnabled="false"
+        _wsTlsEnabled=$(jq -r '.inbounds[0].tls.enabled // false' "${configPath}05_VMess_WS_inbounds.json" 2>/dev/null || echo "false")
 
-        if [[ -z "${_wsHost}" ]]; then
-            echoContent yellow " ---> 暂无可用域名（Argo 临时域名尚未获取），跳过生成 VMess+WS 链接"
-        else
+        if [[ "${_wsTlsEnabled}" == "true" ]]; then
+            echoContent skyBlue "\n================================ VMess WS TLS [CF小黄云]  ================================\n"
             jq -c '.inbounds[0].users[]?' "${configPath}05_VMess_WS_inbounds.json" | while read -r user; do
-                local email=
+                local email count=
                 email=$(echo "${user}" | jq -r '.name // .email')
-                local count=
                 while read -r line; do
+                    [[ -z "${line}" ]] && continue
                     echoContent skyBlue "\n ---> 账号:${email}${count}"
                     echo
-                    if [[ -n "${line}" ]]; then
-                        defaultBase64Code vmessws "${_wsPort}" "${email}${count}" "$(echo "${user}" | jq -r '.uuid // .id')" "${line}" "${path}" "${_wsHost}"
-                        count=$((count + 1))
-                    fi
-                done < <(echo "${_wsAddrList}" | tr ',' '\n')
+                    defaultBase64Code vmessws "${_wsPort}" "${email}${count}" "$(echo "${user}" | jq -r '.uuid // .id')" "${line}" "${path}" "${currentHost}"
+                    count=$((count + 1))
+                done < <(echo "${_customCDN:-${currentHost}}" | tr ',' '\n')
             done
+        else
+            # 本地明文 WS 源站：同时支持临时 Argo 隧道与固定 Argo 隧道共存输出
+            if [[ "${argoMode}" == "quick" ]]; then
+                echoContent skyBlue "\n==================== VMess WS [CF Argo 临时隧道] ====================\n"
+                if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
+                    local _liveDomain=""
+                    _liveDomain=$(_extractArgoQuickDomain "${_argoLog}" || true)
+                    if [[ -n "${_liveDomain}" ]]; then
+                        argoDomain="${_liveDomain}"
+                        printf '%s\n' "${_liveDomain}" >"${_argoDir}/domain"
+                    fi
+                    echoContent green " ---> 临时隧道状态: [运行中] ${argoDomain:-尚未分配}"
+                else
+                    echoContent yellow " ---> 临时隧道状态: [未运行]，可通过菜单 10 -> 1 启动并验证"
+                fi
+                echoContent yellow " ---> 提示：重启 VPS 或临时隧道服务会更新 *.trycloudflare.com 域名"
+                if [[ -n "${argoDomain}" ]]; then
+                    jq -c '.inbounds[0].users[]?' "${configPath}05_VMess_WS_inbounds.json" | while read -r user; do
+                        local email count=
+                        email=$(echo "${user}" | jq -r '.name // .email')
+                        while read -r line; do
+                            [[ -z "${line}" ]] && continue
+                            echoContent skyBlue "\n ---> 账号:${email}-Argo临时${count}"
+                            echo
+                            defaultBase64Code vmessws "443" "${email}-Argo临时${count}" "$(echo "${user}" | jq -r '.uuid // .id')" "${line}" "${path}" "${argoDomain}"
+                            count=$((count + 1))
+                        done < <(echo "${_customCDN:-${argoDomain}}" | tr ',' '\n')
+                    done
+                fi
+            fi
+            if [[ -n "${argoFixedDomain}" ]]; then
+                echoContent skyBlue "\n==================== VMess WS [CF Argo 固定隧道] ====================\n"
+                if systemctl is-active --quiet "${_argoFixedServiceName}" 2>/dev/null; then
+                    echoContent green " ---> 固定隧道状态: [运行中] ${argoFixedDomain}"
+                else
+                    echoContent yellow " ---> 固定隧道状态: [未运行]，可通过菜单 10 -> 2 启动并验证"
+                fi
+                jq -c '.inbounds[0].users[]?' "${configPath}05_VMess_WS_inbounds.json" | while read -r user; do
+                    local email count=
+                    email=$(echo "${user}" | jq -r '.name // .email')
+                    while read -r line; do
+                        [[ -z "${line}" ]] && continue
+                        echoContent skyBlue "\n ---> 账号:${email}-Argo固定${count}"
+                        echo
+                        defaultBase64Code vmessws "443" "${email}-Argo固定${count}" "$(echo "${user}" | jq -r '.uuid // .id')" "${line}" "${path}" "${argoFixedDomain}"
+                        count=$((count + 1))
+                    done < <(echo "${_customCDN:-${argoFixedDomain}}" | tr ',' '\n')
+                done
+            fi
+            if [[ "${argoMode}" != "quick" && -z "${argoFixedDomain}" ]]; then
+                echoContent yellow " ---> VMess+WS 本地源站已就绪，请通过菜单 10 -> 1 开启临时隧道，或 10 -> 2 开启固定隧道"
+            fi
         fi
     fi
     # hysteria2
@@ -9452,7 +9944,8 @@ initRealityClientServersName() {
     fi
 
     if [[ -z "${realityServerName}" ]]; then
-        if [[ -n "${domain}" ]]; then
+        _readCertMode
+        if [[ -n "${domain}" && "${certMode}" != "selfsigned" ]]; then
             echo
             read -r -e -p "是否使用 ${domain} 此域名作为Reality目标域名 ？[y/n]:" realityServerNameCurrentDomainStatus
             if [[ "${realityServerNameCurrentDomainStatus}" == "y" ]]; then
@@ -9806,9 +10299,9 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.7.6-lite"
+    echoContent green "当前版本：v3.8.0-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
-    echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+WS[默认Argo临时隧道] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
+    echoContent green "描述：精简五协议版（自签/ACME双证书 + Argo临时/固定双隧道，免域名免Token一路回车即装）\c"
     showInstallStatus
     checkWgetShowProgress
     echoContent red "\n=============================================================="
@@ -9826,8 +10319,8 @@ menu() {
 
     echoContent skyBlue "-------------------------工具管理-----------------------------"
     echoContent yellow "7.用户管理"
-    echoContent yellow "9.证书管理"
-    echoContent yellow "10.CF Argo临时隧道管理"
+    echoContent yellow "9.证书管理（自签/ACME切换）"
+    echoContent yellow "10.CF Argo隧道管理（临时/固定）"
     echoContent yellow "11.分流工具"
     echoContent yellow "13.BT下载管理"
     echoContent yellow "14.IP配置管理"
@@ -9865,7 +10358,7 @@ menu() {
         manageAccount 1
         ;;
     9)
-        renewalTLS 1
+        switchCertModeMenu
         ;;
     10)
         manageArgoMenu
@@ -9909,12 +10402,12 @@ unInstall() {
         return
     fi
     echoContent green " ---> 开始卸载..."
-    systemctl stop sing-box xray nginx v2ray-agent-argo 2>/dev/null
-    systemctl disable sing-box xray v2ray-agent-argo 2>/dev/null
+    systemctl stop sing-box xray nginx v2ray-agent-argo v2ray-agent-argo-fixed 2>/dev/null
+    systemctl disable sing-box xray v2ray-agent-argo v2ray-agent-argo-fixed 2>/dev/null
     if [[ -n "${V2RAY_AGENT_BASE}" && "${V2RAY_AGENT_BASE}" != "/" ]]; then
         rm -rf "${V2RAY_AGENT_BASE}" 2>/dev/null
     fi
-    rm -f /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service /etc/systemd/system/v2ray-agent-argo.service 2>/dev/null
+    rm -f /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service /etc/systemd/system/v2ray-agent-argo.service /etc/systemd/system/v2ray-agent-argo-fixed.service 2>/dev/null
     rm -f /etc/nginx/conf.d/subscribe.conf /etc/nginx/conf.d/alone.conf 2>/dev/null
     echoContent yellow " ---> 已仅清理本脚本生成的 Nginx 配置（未卸载系统 Nginx，以免影响其他站点）"
     systemctl daemon-reload 2>/dev/null

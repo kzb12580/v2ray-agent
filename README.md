@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
-精简五协议 VPS 一键代理脚本，核心协议**无需 Nginx 依赖**，只保留稳定、客户端兼容性好的常用协议。
+精简五协议 VPS 一键代理脚本：**默认自签证书 + CF Argo 临时隧道**，无需域名、无需 Token、无需 Nginx，一路回车即可安装全部 5 个协议；同时支持随时切换 **ACME 正式域名证书** 与可选 **Argo 固定隧道（与临时隧道可共存）**。
 
 ## 安装方式
 
@@ -18,7 +18,10 @@ curl -fsSL "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/instal
 wget -qO /root/install.sh "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh" && chmod 700 /root/install.sh && /root/install.sh
 ```
 
-安装完成后，随时输入 `vasma` 重新打开管理菜单（更新脚本选菜单 `17`，卸载选菜单 `20`）。
+安装完成后，随时输入 `vasma` 重新打开管理菜单：
+- `9.证书管理（自签/ACME切换）`：自签证书与 ACME 正式域名证书随时一键互切，自动重载 `sing-box` 并更新客户端 `insecure` 参数
+- `10.CF Argo隧道管理（临时/固定）`：独立启停与全链路验证临时隧道 / 固定隧道（可共存）
+- `17.更新脚本` / `20.卸载脚本`
 
 ### Docker 极简版（仅 VLESS+Reality+Vision）
 
@@ -28,17 +31,15 @@ curl -fsSL "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/
 
 ## 支持协议说明
 
-| 核心 | 协议 | 传输方式 | 是否需要域名/证书 | 说明 |
-|------|------|----------|-------------------|------|
-| **sing-box**（推荐） | `3. VMess+WS` | TCP / WSS | 默认不需要（可选需要） | 默认走 **CF Argo 临时隧道**（`*.trycloudflare.com`，免固定隧道/域名/证书，仅监听 `127.0.0.1`）；也可切换为**直连 / CF 小黄云**模式（自动优先 `2087 / 2053 / 2083 / 2096 / 8443 / 443`，开启小黄云时 CF SSL/TLS 设为 `Full` 或 `Full (strict)`） |
-| **sing-box** | `6. Hysteria2` | UDP / QUIC | 需要 | 适合丢包或高延迟链路，证书通过 `acme.sh`（`ec-384`）自动申请与续期 |
+| 核心 | 协议 | 传输方式 | 证书 / 域名要求 | 说明 |
+|------|------|----------|-----------------|------|
+| **sing-box**（推荐） | `3. VMess+WS` | TCP / WSS | 默认不需要（可选） | 默认走 **CF Argo 临时隧道**（`*.trycloudflare.com`，免 Token/域名/证书）；可选 **CF Argo 固定隧道**（需 Token + 固定域名，与临时隧道可共存）或 **直连 / CF 小黄云 TLS**（自动优先 `2087 / 2053 / 2083 / 2096 / 8443 / 443`） |
+| **sing-box** | `6. Hysteria2` | UDP / QUIC | 自签默认（可切 ACME） | 自签模式自动生成 `www.bing.com` EC 证书并写入 `insecure=1`；切 ACME 后自动改为严格校验 |
 | **sing-box** | `7. VLESS+Reality+Vision` | TCP | 不需要 | 免域名免证书，开箱即用 |
-| **sing-box** | `9. TUIC` | UDP / QUIC | 需要 | 支持 `bbr` / `cubic` / `new_reno` 拥塞控制 |
-| **sing-box** | `13. AnyTLS` | TCP / TLS | 需要 | 轻量 TLS 协议，客户端兼容性好 |
+| **sing-box** | `9. TUIC` | UDP / QUIC | 自签默认（可切 ACME） | 支持 `bbr` / `cubic` / `new_reno` 拥塞控制，随证书模式自动切换 `allow_insecure` |
+| **sing-box** | `13. AnyTLS` | TCP / TLS | 自签默认（可切 ACME） | 轻量 TLS 协议，客户端兼容性好，随证书模式自动切换 `insecure` |
 | **Xray-core** | `7. VLESS+Reality+Vision` | TCP | 不需要 | 精简单协议模式 |
-
-> Argo 临时隧道可在主菜单 `10.CF Argo临时隧道管理` 中启动/重启、全链路验证、查看临时域名与日志或停止清理；重启 VPS 或隧道服务后会分配新的 `*.trycloudflare.com` 临时域名，重新查看账号（`7 -> 1` 或 `10 -> 3`）即可获取最新链接。
 
 ## 开源许可与致谢
 
-本项目基于 [mack-a/v2ray-agent](https://github.com/mack-a/v2ray-agent)（原作者 [mack-a](https://github.com/mack-a)）修改，继续遵循 **AGPL-3.0** 协议开源。
+本项目基于 [mack-a/v2ray-agent](https://github.com/mack-a/v2ray-agent)（原作者 [mack-a](https://github.com/mack-a)）修改，双证书与双隧道交互思路参考了 `sing-box-yg`，继续遵循 **AGPL-3.0** 协议开源。
