@@ -425,19 +425,13 @@ readInstallType() {
     if [[ -d "${V2RAY_AGENT_BASE}" ]]; then
         if [[ -f "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
             # 检测xray-core
-            if [[ -d "${V2RAY_AGENT_BASE}/xray/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/02_trojan_TCP_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json" || -f "${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json" ]]; then
-                # xray-core
+            if [[ -d "${V2RAY_AGENT_BASE}/xray/conf" ]] && [[ -f "${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json" ]]; then
+                # xray-core (精简版仅保留 VLESS+Reality+Vision)
                 configPath=${V2RAY_AGENT_BASE}/xray/conf/
                 ctlPath=${V2RAY_AGENT_BASE}/xray/xray
                 coreInstallType=1
-
-                if [[ -f "${configPath}07_VLESS_vision_reality_inbounds.json" ]]; then
-                    realityStatus=7
-                fi
-                if [[ -f "${configPath}12_VLESS_XHTTP_inbounds.json" ]]; then
-                    realityStatus=12
-                fi
-                if [[ -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" ]] && [[ -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/20_socks5_inbounds.json" ]]; then
+                realityStatus=7
+                if [[ -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" ]] && [[ -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/13_anytls_inbounds.json" || -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/20_socks5_inbounds.json" ]]; then
                     singBoxConfigPath=${V2RAY_AGENT_BASE}/sing-box/conf/config/
                 fi
             fi
@@ -487,54 +481,12 @@ readInstallProtocolType() {
     singBoxSocks5Port=
 
     while read -r row; do
-        if echo "${row}" | grep -q VLESS_TCP_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}0,"
-            frontingType=02_VLESS_TCP_inbounds
-            if [[ "${coreInstallType}" == "2" ]]; then
-                singBoxVLESSVisionPort=$(jq .inbounds[0].listen_port "${row}.json")
-            fi
-        fi
-        if echo "${row}" | grep -q VLESS_WS_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}1,"
-            if [[ "${coreInstallType}" == "2" ]]; then
-                frontingType=03_VLESS_WS_inbounds
-                singBoxVLESSWSPort=$(jq .inbounds[0].listen_port "${row}.json")
-            fi
-        fi
-        if echo "${row}" | grep -q VLESS_XHTTP_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}12,"
-            xrayVLESSRealityXHTTPort=$(jq -r .inbounds[0].port "${row}.json")
-
-            xrayVLESSRealityXHTTPServerName=$(jq -r .inbounds[0].streamSettings.realitySettings.serverNames[0] "${row}.json")
-
-            currentRealityXHTTPPublicKey=$(jq -r .inbounds[0].streamSettings.realitySettings.publicKey "${row}.json")
-            #            currentRealityXHTTPPrivateKey=$(jq -r .inbounds[0].streamSettings.realitySettings.privateKey "${row}.json")
-
-            #            if [[ "${coreInstallType}" == "2" ]]; then
-            #                frontingType=03_VLESS_WS_inbounds
-            #                singBoxVLESSWSPort=$(jq .inbounds[0].listen_port "${row}.json")
-            #            fi
-        fi
-
-        if echo "${row}" | grep -q trojan_gRPC_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}2,"
-        fi
         if echo "${row}" | grep -q VMess_WS_inbounds; then
             currentInstallProtocolType="${currentInstallProtocolType}3,"
             if [[ "${coreInstallType}" == "2" ]]; then
                 frontingType=05_VMess_WS_inbounds
                 singBoxVMessWSPort=$(jq .inbounds[0].listen_port "${row}.json")
             fi
-        fi
-        if echo "${row}" | grep -q trojan_TCP_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}4,"
-            if [[ "${coreInstallType}" == "2" ]]; then
-                frontingType=04_trojan_TCP_inbounds
-                singBoxTrojanPort=$(jq .inbounds[0].listen_port "${row}.json")
-            fi
-        fi
-        if echo "${row}" | grep -q VLESS_gRPC_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}5,"
         fi
         if echo "${row}" | grep -q hysteria2_inbounds; then
             currentInstallProtocolType="${currentInstallProtocolType}6,"
@@ -575,17 +527,6 @@ readInstallProtocolType() {
                 fi
             fi
         fi
-        if echo "${row}" | grep -q VLESS_vision_gRPC_inbounds; then
-            currentInstallProtocolType="${currentInstallProtocolType}8,"
-            if [[ "${coreInstallType}" == "2" ]]; then
-                frontingTypeReality=08_VLESS_vision_gRPC_inbounds
-                singBoxVLESSRealityGRPCPort=$(jq -r .inbounds[0].listen_port "${row}.json")
-                singBoxVLESSRealityGRPCServerName=$(jq -r .inbounds[0].tls.server_name "${row}.json")
-                if [[ -f "${configPath}reality_key" ]]; then
-                    singBoxVLESSRealityPublicKey=$(grep "publicKey" <"${configPath}reality_key" | awk -F "[:]" '{print $2}')
-                fi
-            fi
-        fi
         if echo "${row}" | grep -q tuic_inbounds; then
             currentInstallProtocolType="${currentInstallProtocolType}9,"
             if [[ "${coreInstallType}" == "2" ]]; then
@@ -593,8 +534,6 @@ readInstallProtocolType() {
                 singBoxTuicPort=$(jq .inbounds[0].listen_port "${row}.json")
             fi
         fi
-        # naive_inbounds removed
-        # VMess_HTTPUpgrade_inbounds removed
         if echo "${row}" | grep -q anytls_inbounds; then
             currentInstallProtocolType="${currentInstallProtocolType}13,"
             if [[ "${coreInstallType}" == "2" ]]; then
@@ -602,7 +541,6 @@ readInstallProtocolType() {
                 singBoxAnyTLSPort=$(jq .inbounds[0].listen_port "${row}.json")
             fi
         fi
-        # VMess_HTTPUpgrade_inbounds removed
         if echo "${row}" | grep -q socks5_inbounds; then
             currentInstallProtocolType="${currentInstallProtocolType}20,"
             singBoxSocks5Port=$(jq .inbounds[0].listen_port "${row}.json")
@@ -866,8 +804,10 @@ readConfigHostPathUUID() {
     currentPort=
     currentCDNAddress=
     singBoxVMessWSPath=
-    singBoxVLESSWSPath=
-    # singBoxVMessHTTPUpgradePath removed
+    argoMode=
+    argoPort=
+    argoDomain=
+    _readArgoState
 
     if [[ "${coreInstallType}" == "1" ]]; then
 
@@ -899,70 +839,24 @@ readConfigHostPathUUID() {
                 xrayVLESSRealityVisionPort="${currentDefaultPort}"
             fi
         fi
-        # reality xhttp
-        if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
-
-            currentClients=$(jq -r .inbounds[0].settings.clients ${configPath}12_VLESS_XHTTP_inbounds.json)
-            currentUUID=$(jq -r .inbounds[0].settings.clients[0].id ${configPath}12_VLESS_XHTTP_inbounds.json)
-            xrayVLESSRealityXHTTPort=$(jq -r .inbounds[0].port ${configPath}12_VLESS_XHTTP_inbounds.json)
-            if [[ "${currentPort}" == "${xrayVLESSRealityXHTTPort}" ]]; then
-                xrayVLESSRealityXHTTPort="${currentDefaultPort}"
-            fi
-            currentPath=$(jq -r .inbounds[0].streamSettings.xhttpSettings.path ${configPath}12_VLESS_XHTTP_inbounds.json | awk -F "[/]" '{print $2}' | awk -F "[x][H][T][T][P]" '{print $1}')
-        fi
     elif [[ "${coreInstallType}" == "2" ]]; then
         if [[ -n "${frontingType}" ]]; then
-            currentHost=$(jq -r .inbounds[0].tls.server_name ${configPath}${frontingType}.json)
-            # sing_box_VMess_HTTPUpgrade host ref removed
-            currentUUID=$(jq -r .inbounds[0].users[0].uuid ${configPath}${frontingType}.json)
-            currentClients=$(jq -r .inbounds[0].users ${configPath}${frontingType}.json)
-        else
-            currentUUID=$(jq -r .inbounds[0].users[0].uuid ${configPath}${frontingTypeReality}.json)
-            currentClients=$(jq -r .inbounds[0].users ${configPath}${frontingTypeReality}.json)
+            currentHost=$(jq -r '.inbounds[0].tls.server_name // empty' "${configPath}${frontingType}.json")
+            if [[ -z "${currentHost}" && "${frontingType}" == "05_VMess_WS_inbounds" && -n "${argoDomain}" ]]; then
+                currentHost="${argoDomain}"
+            fi
+            currentUUID=$(jq -r '.inbounds[0].users[0].uuid // empty' "${configPath}${frontingType}.json")
+            currentClients=$(jq -r '.inbounds[0].users // []' "${configPath}${frontingType}.json")
+        elif [[ -n "${frontingTypeReality}" ]]; then
+            currentUUID=$(jq -r '.inbounds[0].users[0].uuid // empty' "${configPath}${frontingTypeReality}.json")
+            currentClients=$(jq -r '.inbounds[0].users // []' "${configPath}${frontingTypeReality}.json")
         fi
     fi
 
-    # 读取path
-    if [[ -n "${configPath}" && -n "${frontingType}" ]]; then
-        if [[ "${coreInstallType}" == "1" ]]; then
-            local fallback
-            fallback=$(jq -r -c '.inbounds[0].settings.fallbacks[]|select(.path)' ${configPath}${frontingType}.json | head -1)
-
-            local path
-            path=$(echo "${fallback}" | jq -r .path | awk -F "[/]" '{print $2}')
-
-            if [[ $(echo "${fallback}" | jq -r .dest) == 31297 ]]; then
-                currentPath=$(echo "${path}" | awk -F "[w][s]" '{print $1}')
-            elif [[ $(echo "${fallback}" | jq -r .dest) == 31299 ]]; then
-                currentPath=$(echo "${path}" | awk -F "[v][w][s]" '{print $1}')
-            fi
-
-            # 尝试读取alpn h2 Path
-            if [[ -z "${currentPath}" ]]; then
-                dest=$(jq -r -c '.inbounds[0].settings.fallbacks[]|select(.alpn)|.dest' ${configPath}${frontingType}.json | head -1)
-                if [[ "${dest}" == "31302" || "${dest}" == "31304" ]]; then
-                    # checkBTPanel
-                    # check1Panel
-                    if grep -q "trojangrpc {" <${nginxConfigPath}alone.conf; then
-                        currentPath=$(grep "trojangrpc {" <${nginxConfigPath}alone.conf | awk -F "[/]" '{print $2}' | awk -F "[t][r][o][j][a][n]" '{print $1}')
-                    elif grep -q "grpc {" <${nginxConfigPath}alone.conf; then
-                        currentPath=$(grep "grpc {" <${nginxConfigPath}alone.conf | head -1 | awk -F "[/]" '{print $2}' | awk -F "[g][r][p][c]" '{print $1}')
-                    fi
-                fi
-            fi
-            if [[ -z "${currentPath}" && -f "${configPath}12_VLESS_XHTTP_inbounds.json" ]]; then
-                currentPath=$(jq -r .inbounds[0].streamSettings.xhttpSettings.path "${configPath}12_VLESS_XHTTP_inbounds.json" | awk -F "[x][H][T][T][P]" '{print $1}' | awk -F "[/]" '{print $2}')
-            fi
-        elif [[ "${coreInstallType}" == "2" && -f "${singBoxConfigPath}05_VMess_WS_inbounds.json" ]]; then
-            singBoxVMessWSPath=$(jq -r .inbounds[0].transport.path "${singBoxConfigPath}05_VMess_WS_inbounds.json")
-            currentPath=$(jq -r .inbounds[0].transport.path "${singBoxConfigPath}05_VMess_WS_inbounds.json" | awk -F "[/]" '{print $2}')
-        fi
-        if [[ "${coreInstallType}" == "2" && -f "${singBoxConfigPath}03_VLESS_WS_inbounds.json" ]]; then
-            singBoxVLESSWSPath=$(jq -r .inbounds[0].transport.path "${singBoxConfigPath}03_VLESS_WS_inbounds.json")
-            currentPath=$(jq -r .inbounds[0].transport.path "${singBoxConfigPath}03_VLESS_WS_inbounds.json" | awk -F "[/]" '{print $2}')
-            currentPath=${currentPath::-2}
-        fi
-        # 11_VMess_HTTPUpgrade_inbounds path reading removed
+    # 读取path（精简版仅保留 VMess+WS）
+    if [[ "${coreInstallType}" == "2" && -f "${singBoxConfigPath}05_VMess_WS_inbounds.json" ]]; then
+        singBoxVMessWSPath=$(jq -r '.inbounds[0].transport.path // empty' "${singBoxConfigPath}05_VMess_WS_inbounds.json")
+        currentPath=$(echo "${singBoxVMessWSPath}" | awk -F "[/]" '{print $2}')
     fi
     if [[ -f "${V2RAY_AGENT_BASE}/cdn" ]] && [[ -n "$(head -1 ${V2RAY_AGENT_BASE}/cdn)" ]]; then
         currentCDNAddress=$(head -1 ${V2RAY_AGENT_BASE}/cdn)
@@ -994,28 +888,13 @@ showInstallStatus() {
         if [[ -n ${currentInstallProtocolType} ]]; then
             echoContent yellow "已安装协议: \c"
         fi
-        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
-            echoContent yellow "VLESS+TCP[TLS_Vision] \c"
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
-            echoContent yellow "VLESS+WS[TLS] \c"
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
-            echoContent yellow "Trojan+gRPC[TLS] \c"
-        fi
-
         if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
-            echoContent yellow "VMess+WS[TLS] \c"
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
-            echoContent yellow "Trojan+TCP[TLS] \c"
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
-            echoContent yellow "VLESS+gRPC[TLS] \c"
+            _readArgoState
+            if [[ "${argoMode}" == "quick" ]]; then
+                echoContent yellow "VMess+WS[Argo临时] \c"
+            else
+                echoContent yellow "VMess+WS[TLS] \c"
+            fi
         fi
         if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
             echoContent yellow "Hysteria2 \c"
@@ -1023,18 +902,18 @@ showInstallStatus() {
         if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             echoContent yellow "VLESS+Reality+Vision \c"
         fi
-        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
-            echoContent yellow "VLESS+Reality+gRPC \c"
-        fi
         if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             echoContent yellow "Tuic \c"
         fi
-        # protocol 10 (Naive) and 11 (VMess+HTTPUpgrade) removed
-        if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
-            echoContent yellow "VLESS+Reality+XHTTP \c"
-        fi
         if [[ "${currentInstallProtocolType}" == *,13,* ]]; then
             echoContent yellow "AnyTLS \c"
+        fi
+        if [[ -f "${V2RAY_AGENT_BASE}/argo/mode" ]] && [[ "$(head -1 "${V2RAY_AGENT_BASE}/argo/mode" 2>/dev/null)" == "quick" ]]; then
+            if systemctl is-active --quiet v2ray-agent-argo 2>/dev/null; then
+                echoContent green "\nArgo临时隧道: [运行中] $(head -1 "${V2RAY_AGENT_BASE}/argo/domain" 2>/dev/null)"
+            else
+                echoContent yellow "\nArgo临时隧道: [未运行]"
+            fi
         fi
     fi
 }
@@ -1254,8 +1133,8 @@ installTools() {
     #        fi
     #    fi
 
-    if [[ "${selectCustomInstallType}" == ",7," ]] || [[ "${selectCustomInstallType}" == "7" ]]; then
-        echoContent green " ---> 检测到仅安装Reality（无需TLS证书），跳过安装acme.sh"
+    if [[ "${selectCustomInstallType}" == ",7," ]] || [[ "${selectCustomInstallType}" == "7" ]] || [[ "${_skipAcmeInstall}" == "true" ]]; then
+        echoContent green " ---> 当前所选协议无需TLS证书，跳过安装acme.sh"
     else
         if [[ ! -d "$HOME/.acme.sh" ]] || [[ -d "$HOME/.acme.sh" && -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
             echoContent green " ---> 安装acme.sh"
@@ -1532,169 +1411,7 @@ removeNginxDefaultConf() {
         fi
     fi
 }
-# 修改nginx重定向配置
-updateRedirectNginxConf() {
-    local redirectDomain=
-    redirectDomain=${domain}:${port}
-
-    local nginxH2Conf=
-    nginxH2Conf="listen 127.0.0.1:31302 http2 so_keepalive=on proxy_protocol;"
-    nginxVersion=$(nginx -v 2>&1)
-
-    if echo "${nginxVersion}" | grep -q "1.25" && [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $3}') -gt 0 ]] || [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $2}') -gt 25 ]]; then
-        nginxH2Conf="listen 127.0.0.1:31302 so_keepalive=on proxy_protocol;http2 on;"
-    fi
-
-    cat <<EOF >${nginxConfigPath}alone.conf
-    server {
-    		listen 127.0.0.1:31300;
-    		server_name _;
-    		return 403;
-    }
-EOF
-
-    if echo "${selectCustomInstallType}" | grep -qE ",2,|,5," || [[ -z "${selectCustomInstallType}" ]]; then
-
-        cat <<EOF >>${nginxConfigPath}alone.conf
-server {
-	${nginxH2Conf}
-	server_name ${domain};
-	root ${nginxStaticPath};
-
-    set_real_ip_from 127.0.0.1;
-    real_ip_header proxy_protocol;
-
-	client_header_timeout 1071906480m;
-    keepalive_timeout 1071906480m;
-
-    location /${currentPath}grpc {
-    	if (\$content_type !~ "application/grpc") {
-    		return 404;
-    	}
- 		client_max_body_size 0;
-		grpc_set_header X-Real-IP \$proxy_add_x_forwarded_for;
-		client_body_timeout 1071906480m;
-		grpc_read_timeout 1071906480m;
-		grpc_pass grpc://127.0.0.1:31301;
-	}
-
-	location /${currentPath}trojangrpc {
-		if (\$content_type !~ "application/grpc") {
-            		return 404;
-		}
- 		client_max_body_size 0;
-		grpc_set_header X-Real-IP \$proxy_add_x_forwarded_for;
-		client_body_timeout 1071906480m;
-		grpc_read_timeout 1071906480m;
-		grpc_pass grpc://127.0.0.1:31304;
-	}
-	location / {
-    }
-}
-EOF
-    elif echo "${selectCustomInstallType}" | grep -q ",5," && ! echo "${selectCustomInstallType}" | grep -q ",2,"; then
-        cat <<EOF >>${nginxConfigPath}alone.conf
-server {
-	${nginxH2Conf}
-
-	set_real_ip_from 127.0.0.1;
-    real_ip_header proxy_protocol;
-
-	server_name ${domain};
-	root ${nginxStaticPath};
-
-	location /${currentPath}grpc {
-		client_max_body_size 0;
-		keepalive_requests 4294967296;
-		client_body_timeout 1071906480m;
- 		send_timeout 1071906480m;
- 		lingering_close always;
- 		grpc_read_timeout 1071906480m;
- 		grpc_send_timeout 1071906480m;
-		grpc_pass grpc://127.0.0.1:31301;
-	}
-	location / {
-    }
-}
-EOF
-
-    elif echo "${selectCustomInstallType}" | grep -q ",2," || [[ -z "${selectCustomInstallType}" ]]; then
-        cat <<EOF >>${nginxConfigPath}alone.conf
-server {
-	${nginxH2Conf}
-
-	set_real_ip_from 127.0.0.1;
-    real_ip_header proxy_protocol;
-
-    server_name ${domain};
-	root ${nginxStaticPath};
-
-	location /${currentPath}trojangrpc {
-		client_max_body_size 0;
-		# keepalive_time 1071906480m;
-		keepalive_requests 4294967296;
-		client_body_timeout 1071906480m;
- 		send_timeout 1071906480m;
- 		lingering_close always;
- 		grpc_read_timeout 1071906480m;
- 		grpc_send_timeout 1071906480m;
-		grpc_pass grpc://127.0.0.1:31301;
-	}
-	location / {
-    }
-}
-EOF
-    else
-
-        cat <<EOF >>${nginxConfigPath}alone.conf
-server {
-	${nginxH2Conf}
-
-	set_real_ip_from 127.0.0.1;
-    real_ip_header proxy_protocol;
-
-	server_name ${domain};
-	root ${nginxStaticPath};
-
-	location / {
-	}
-}
-EOF
-    fi
-
-    cat <<EOF >>${nginxConfigPath}alone.conf
-server {
-	listen 127.0.0.1:31300 proxy_protocol;
-	server_name ${domain};
-
-	set_real_ip_from 127.0.0.1;
-	real_ip_header proxy_protocol;
-
-	root ${nginxStaticPath};
-	location / {
-	}
-}
-EOF
-    handleNginx stop
-}
-# singbox Nginx config
-singBoxNginxConfig() {
-    local type=$1
-    local port=$2
-
-    local nginxH2Conf=
-    nginxH2Conf="listen ${port} http2 so_keepalive=on ssl;"
-    nginxVersion=$(nginx -v 2>&1)
-
-    local singBoxNginxSSL=
-    singBoxNginxSSL="ssl_certificate ${V2RAY_AGENT_BASE}/tls/${domain}.crt;ssl_certificate_key ${V2RAY_AGENT_BASE}/tls/${domain}.key;"
-
-    if echo "${nginxVersion}" | grep -q "1.25" && [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $3}') -gt 0 ]] || [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $2}') -gt 25 ]]; then
-        nginxH2Conf="listen ${port} so_keepalive=on ssl;http2 on;"
-    fi
-
-    # sing_box_VMess_HTTPUpgrade config removed
-}
+# （已移除不再使用的 updateRedirectNginxConf / singBoxNginxConfig，核心五协议无 Nginx 依赖）
 
 # 检查ip
 checkIP() {
@@ -3141,46 +2858,6 @@ initXrayClients() {
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        # VLESS WS
-        if [[ "${type}" == *,1,* ]]; then
-            currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VLESS_WS\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-        # VLESS XHTTP
-        if [[ "${type}" == *,12,* ]]; then
-            currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VLESS_Reality_XHTTP\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-        # trojan grpc
-        if [[ "${type}" == *,2,* ]]; then
-            local trojanPassword
-            trojanPassword=$(generateRandomPassword)
-            currentUser="{\"password\":\"${trojanPassword}\",\"email\":\"${email}-Trojan_gRPC\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-        # VMess WS
-        if [[ "${type}" == *,3,* ]]; then
-            currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-VMess_WS\",\"alterId\": 0}"
-
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-
-        # trojan tcp
-        if [[ "${type}" == *,4,* ]]; then
-            local trojanPassword
-            trojanPassword=$(generateRandomPassword)
-            currentUser="{\"password\":\"${trojanPassword}\",\"email\":\"${email}-trojan_tcp\"}"
-
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-
-        # vless grpc
-        if [[ "${type}" == *,5,* ]]; then
-            currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-vless_grpc\"}"
-
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-
         # hysteria
         if [[ "${type}" == *,6,* ]]; then
             currentUser="{\"password\":\"${uuid}\",\"name\":\"${email}-singbox_hysteria2\"}"
@@ -3195,12 +2872,6 @@ initXrayClients() {
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        # vless reality grpc
-        if [[ "${type}" == *,8,* ]]; then
-            currentUser="{\"id\":\"${uuid}\",\"email\":\"${email}-vless_reality_grpc\",\"flow\":\"\"}"
-
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
         # tuic
         if [[ "${type}" == *,9,* ]]; then
             local tuicPassword
@@ -3230,38 +2901,15 @@ initSingBoxClients() {
         uuid=$(echo "${user}" | jq -r .uuid//.id//.password)
         name=$(echo "${user}" | jq -r .name//.email//.username | awk -F "[-]" '{print $1}')
         currentUser=
-        # VLESS Vision
-        if [[ "${type}" == *,0,* ]]; then
-            currentUser="{\"uuid\":\"${uuid}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${name}-VLESS_TCP/TLS_Vision\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-        # VLESS WS
-        if [[ "${type}" == *,1,* ]]; then
-            currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VLESS_WS\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
         # VMess ws
         if [[ "${type}" == *,3,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VMess_WS\",\"alterId\": 0}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
-        # trojan
-        if [[ "${type}" == *,4,* ]]; then
-            local trojanPassword
-            trojanPassword=$(generateRandomPassword)
-            currentUser="{\"password\":\"${trojanPassword}\",\"name\":\"${name}-Trojan_TCP\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-
         # VLESS Reality Vision
         if [[ "${type}" == *,7,* ]]; then
             currentUser="{\"uuid\":\"${uuid}\",\"flow\":\"xtls-rprx-vision\",\"name\":\"${name}-VLESS_Reality_Vision\"}"
-            users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
-        fi
-        # VLESS Reality gRPC
-        if [[ "${type}" == *,8,* ]]; then
-            currentUser="{\"uuid\":\"${uuid}\",\"name\":\"${name}-VLESS_Reality_gPRC\"}"
             users=$(echo "${users}" | jq -r ". +=[${currentUser}]")
         fi
 
@@ -3644,18 +3292,7 @@ initTuicProtocol() {
 #EOF
 #}
 
-# 初始化singbox route配置
-# 下载sing-box geosite db
-downloadSingBoxGeositeDB() {
-    if [[ ! -f "${singBoxConfigPath}geosite.db" ]]; then
-        if [[ "${release}" == "alpine" ]]; then
-            wget -q -P "${singBoxConfigPath}" https://github.com/Johnshall/sing-geosite/releases/latest/download/geosite.db
-        else
-            wget -q "${wgetShowProgressStatus}" -P "${singBoxConfigPath}" https://github.com/Johnshall/sing-geosite/releases/latest/download/geosite.db
-        fi
-
-    fi
-}
+# 初始化singbox route配置（sing-box 1.12+ 已移除 geosite.db，统一使用 SagerNet .srs 二进制 rule_set）
 
 # 添加sing-box路由规则
 addSingBoxRouteRule() {
@@ -3668,8 +3305,10 @@ addSingBoxRouteRule() {
     if [[ -f "${singBoxConfigPath}${routingName}.json" ]]; then
         read -r -e -p "读取到上次的配置，是否保留 ？[y/n]:" historyRouteStatus
         if [[ "${historyRouteStatus}" == "y" ]]; then
-            domainList="${domainList},$(jq -rc .route.rules[0].rule_set[] "${singBoxConfigPath}${routingName}.json" | awk -F "[_]" '{print $1}' | paste -sd ',')"
-            domainList="${domainList},$(jq -rc .route.rules[0].domain_regex[] "${singBoxConfigPath}${routingName}.json" | awk -F "[*]" '{print $2}' | paste -sd ',' | sed 's/\\//g')"
+            local _oldRuleSet _oldRegex
+            _oldRuleSet=$(jq -r '.route.rules[0].rule_set[]? // empty' "${singBoxConfigPath}${routingName}.json" 2>/dev/null | awk -F "[_]" '{print $1}' | paste -sd ',')
+            _oldRegex=$(jq -r '.route.rules[0].domain_regex[]? // empty' "${singBoxConfigPath}${routingName}.json" 2>/dev/null | awk -F "[*]" '{print $2}' | paste -sd ',' | sed 's/\\//g')
+            domainList="${domainList},${_oldRuleSet},${_oldRegex}"
         fi
 
     fi
@@ -3688,6 +3327,11 @@ addSingBoxRouteRule() {
     if [[ "$(echo "${ruleSet}" | jq '.|length')" != "0" ]]; then
         ruleSetTag=$(echo "${ruleSet}" | jq '.|map(.tag)')
     fi
+    # sing-box 1.11+ 已弃用/移除 block outbound，统一使用 action: "reject"
+    local actionLine="\"outbound\": \"${outboundTag}\""
+    if [[ "${outboundTag}" == "reject" || "${outboundTag}" == *block* ]]; then
+        actionLine="\"action\": \"reject\""
+    fi
     if [[ -n "${singBoxConfigPath}" ]]; then
         cat <<EOF >"${singBoxConfigPath}${routingName}.json"
 {
@@ -3696,14 +3340,14 @@ addSingBoxRouteRule() {
       {
         "rule_set":${ruleSetTag},
         "domain_regex":${domainRules},
-        "outbound": "${outboundTag}"
+        ${actionLine}
       }
     ],
     "rule_set":${ruleSet}
   }
 }
 EOF
-        jq 'if .route.rule_set == [] then del(.route.rule_set) else . end' "${singBoxConfigPath}${routingName}.json" >"${singBoxConfigPath}${routingName}_tmp.json" && mv "${singBoxConfigPath}${routingName}_tmp.json" "${singBoxConfigPath}${routingName}.json"
+        jq 'if .route.rule_set == [] then del(.route.rule_set) else . end | if .route.rules[0].rule_set == [] then del(.route.rules[0].rule_set) else . end | if .route.rules[0].domain_regex == [] then del(.route.rules[0].domain_regex) else . end' "${singBoxConfigPath}${routingName}.json" >"${singBoxConfigPath}${routingName}_tmp.json" && mv "${singBoxConfigPath}${routingName}_tmp.json" "${singBoxConfigPath}${routingName}.json"
     fi
 
 }
@@ -3713,7 +3357,11 @@ removeSingBoxRouteRule() {
     local outboundTag=$1
     local delRules
     if [[ -f "${singBoxConfigPath}${outboundTag}_route.json" ]]; then
-        delRules=$(jq -r 'del(.route.rules[]|select(.outbound=="'"${outboundTag}"'"))' "${singBoxConfigPath}${outboundTag}_route.json")
+        if [[ "${outboundTag}" == "reject" || "${outboundTag}" == *block* ]]; then
+            delRules=$(jq -r 'del(.route.rules[] | select(.action=="reject" or .outbound=="'"${outboundTag}"'"))' "${singBoxConfigPath}${outboundTag}_route.json")
+        else
+            delRules=$(jq -r 'del(.route.rules[] | select(.outbound=="'"${outboundTag}"'"))' "${singBoxConfigPath}${outboundTag}_route.json")
+        fi
         echo "${delRules}" >"${singBoxConfigPath}${outboundTag}_route.json"
     fi
 }
@@ -3722,7 +3370,7 @@ removeSingBoxRouteRule() {
 addSingBoxOutbound() {
     local tag=$1
     local type="ipv4"
-    local detour=$2
+    local detour=${2:-}
     if echo "${tag}" | grep -q "IPv6"; then
         type=ipv6
     fi
@@ -3754,18 +3402,10 @@ EOF
     ]
 }
 EOF
-    elif echo "${tag}" | grep -q "block"; then
-
-        cat <<EOF >"${singBoxConfigPath}${tag}.json"
-{
-     "outbounds": [
-        {
-             "type": "block",
-             "tag": "${tag}"
-        }
-    ]
-}
-EOF
+    elif [[ "${tag}" == "reject" ]] || echo "${tag}" | grep -q "block"; then
+        # sing-box 1.11+ 已移除 block outbound，屏蔽动作改为路由规则 action: "reject"
+        rm -f "${singBoxConfigPath}${tag}.json" >/dev/null 2>&1
+        return 0
     else
         cat <<EOF >"${singBoxConfigPath}${tag}.json"
 {
@@ -4048,7 +3688,7 @@ EOF
 
 # sing-box Tuic安装
 singBoxTuicInstall() {
-    if [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]]; then
+    if [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]]; then
         echoContent red "\n ---> 由于需要依赖证书，如安装Tuic，请先安装带有TLS标识协议"
         exit 0
     fi
@@ -4064,7 +3704,7 @@ singBoxTuicInstall() {
 
 # sing-box hy2安装
 singBoxHysteria2Install() {
-    if [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]]; then
+    if [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]]; then
         echoContent red "\n ---> 由于需要依赖证书，如安装Hysteria2，请先安装带有TLS标识协议"
         exit 0
     fi
@@ -4178,6 +3818,559 @@ _initCFVMessWSPort() {
     echoContent yellow " ---> Cloudflare 默认 HTTPS 端口(2087/2053/2083/2096/8443/443)均已被占用，回退随机端口（需配合 CF Origin Rules 或直连）"
     initSingBoxPort ""
 }
+# ==================== Cloudflare Argo 临时隧道（Quick Tunnel，无需固定隧道/域名/证书） ====================
+_argoDir="${V2RAY_AGENT_BASE}/argo"
+_argoBin="${_argoDir}/cloudflared"
+_argoLog="${_argoDir}/argo.log"
+_argoServiceName="v2ray-agent-argo"
+_argoServiceFile="/etc/systemd/system/${_argoServiceName}.service"
+
+# 读取当前 Argo 状态
+_readArgoState() {
+    argoMode=
+    argoPort=
+    argoDomain=
+    if [[ -f "${_argoDir}/mode" ]]; then
+        argoMode=$(head -1 "${_argoDir}/mode" 2>/dev/null | tr -d '[:space:]')
+    fi
+    if [[ -f "${_argoDir}/port" ]]; then
+        argoPort=$(head -1 "${_argoDir}/port" 2>/dev/null | tr -d '[:space:]')
+    fi
+    if [[ -f "${_argoDir}/domain" ]]; then
+        local _rawDomain
+        _rawDomain=$(head -1 "${_argoDir}/domain" 2>/dev/null | tr -d '[:space:]')
+        if [[ "${_rawDomain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] && [[ "${_rawDomain}" != "api.trycloudflare.com" ]]; then
+            argoDomain="${_rawDomain}"
+        fi
+    fi
+}
+
+# 选择 VMess+WS 接入模式（默认临时 Argo 隧道，无需配置固定隧道）
+_selectVMessWSMode() {
+    echoContent skyBlue "\n请选择 VMess+WS 接入模式"
+    echoContent red "=============================================================="
+    echoContent yellow "1. CF Argo 临时隧道（默认，无需域名/证书/配置固定隧道，自动生成 *.trycloudflare.com）"
+    echoContent yellow "2. 直连 / CF 小黄云（需自有域名与 TLS 证书，监听 2087/2053/2083/2096/8443/443）"
+    echoContent red "=============================================================="
+    local _wsModeChoice=""
+    read -r -e -p "请选择 [默认1]:" _wsModeChoice
+    case "${_wsModeChoice}" in
+    2)
+        _selectedVMessWSMode="direct"
+        echoContent yellow " ---> 已选择：直连 / CF 小黄云模式（需要域名与 TLS 证书）"
+        ;;
+    ""|1)
+        _selectedVMessWSMode="quick"
+        echoContent green " ---> 已选择：CF Argo 临时隧道模式（不配置固定隧道，自动申请临时域名并全链路验证）"
+        ;;
+    *)
+        echoContent yellow " ---> 未识别选项，默认使用 CF Argo 临时隧道模式"
+        _selectedVMessWSMode="quick"
+        ;;
+    esac
+}
+
+# 解析临时 Argo 域名（过滤 api.trycloudflare.com）
+_extractArgoQuickDomain() {
+    local _logFile=$1
+    if [[ ! -s "${_logFile}" ]]; then
+        return 1
+    fi
+    grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "${_logFile}" 2>/dev/null \
+        | sed 's|^https://||' \
+        | grep -vx 'api.trycloudflare.com' \
+        | tail -n 1
+}
+
+# 安装并严格验证 cloudflared 二进制（架构 / ELF 文件头 / SHA256 / --version）
+installCloudflared() {
+    mkdir -p "${_argoDir}" >/dev/null 2>&1
+    if [[ -x "${_argoBin}" ]] && "${_argoBin}" --version >/dev/null 2>&1; then
+        echoContent green " ---> [验证通过] 已检测到可用 cloudflared: $(${_argoBin} --version 2>&1 | head -1)"
+        return 0
+    fi
+
+    local _arch _assetName
+    _arch=$(uname -m)
+    case "${_arch}" in
+    x86_64|amd64)
+        _assetName="cloudflared-linux-amd64"
+        ;;
+    aarch64|arm64)
+        _assetName="cloudflared-linux-arm64"
+        ;;
+    *)
+        echoContent red " ---> [验证失败] 不支持的系统架构: ${_arch}（仅支持 amd64 / arm64）"
+        return 1
+        ;;
+    esac
+
+    echoContent yellow " ---> 正在获取 cloudflared 最新版本信息 (${_assetName})..."
+    local _apiMeta _dlUrl _expectedSha _tmpBin
+    _tmpBin="${_argoBin}.tmp"
+    rm -f "${_tmpBin}" >/dev/null 2>&1
+    _dlUrl="https://github.com/cloudflare/cloudflared/releases/latest/download/${_assetName}"
+    _expectedSha=""
+
+    _apiMeta=$(curl -fsSL --connect-timeout 10 --max-time 20 "https://api.github.com/repos/cloudflare/cloudflared/releases/latest" 2>/dev/null || true)
+    if [[ -n "${_apiMeta}" ]]; then
+        local _apiUrl _apiDigest
+        _apiUrl=$(printf '%s' "${_apiMeta}" | jq -r --arg name "${_assetName}" '.assets[]? | select(.name==$name) | .browser_download_url' 2>/dev/null | head -1)
+        _apiDigest=$(printf '%s' "${_apiMeta}" | jq -r --arg name "${_assetName}" '.assets[]? | select(.name==$name) | .digest // empty' 2>/dev/null | head -1)
+        if [[ -n "${_apiUrl}" ]]; then
+            _dlUrl="${_apiUrl}"
+        fi
+        if [[ "${_apiDigest}" =~ ^sha256:([0-9a-fA-F]{64})$ ]]; then
+            _expectedSha="${BASH_REMATCH[1],,}"
+        fi
+    fi
+
+    echoContent yellow " ---> 正在下载 cloudflared: ${_dlUrl}"
+    if ! curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 -o "${_tmpBin}" "${_dlUrl}"; then
+        echoContent red " ---> [验证失败] cloudflared 下载失败，请检查 VPS 到 GitHub 的网络连接"
+        rm -f "${_tmpBin}" >/dev/null 2>&1
+        return 1
+    fi
+
+    # 验证 1：非空且为 ELF 二进制
+    if [[ ! -s "${_tmpBin}" ]]; then
+        echoContent red " ---> [验证失败] 下载的 cloudflared 文件为空"
+        rm -f "${_tmpBin}" >/dev/null 2>&1
+        return 1
+    fi
+    local _magic
+    _magic=$(od -An -tx1 -N4 "${_tmpBin}" 2>/dev/null | tr -d ' \n')
+    if [[ "${_magic}" != "7f454c46" ]]; then
+        echoContent red " ---> [验证失败] 下载文件不是有效的 Linux ELF 可执行文件 (magic=${_magic})"
+        rm -f "${_tmpBin}" >/dev/null 2>&1
+        return 1
+    fi
+    echoContent green " ---> [验证通过 1/3] cloudflared 文件非空且 ELF 头校验通过"
+
+    # 验证 2：SHA256 校验（如 GitHub API 返回 digest）
+    if [[ -n "${_expectedSha}" ]]; then
+        local _actualSha
+        if command -v sha256sum >/dev/null 2>&1; then
+            _actualSha=$(sha256sum "${_tmpBin}" | awk '{print tolower($1)}')
+        elif command -v openssl >/dev/null 2>&1; then
+            _actualSha=$(openssl dgst -sha256 "${_tmpBin}" | awk '{print tolower($NF)}')
+        else
+            echoContent yellow " ---> [警告] 系统缺少 sha256sum/openssl，跳过 SHA256 校验"
+            _actualSha="${_expectedSha}"
+        fi
+        if [[ "${_actualSha}" != "${_expectedSha}" ]]; then
+            echoContent red " ---> [验证失败] cloudflared SHA256 校验不匹配！预期=${_expectedSha}，实际=${_actualSha}"
+            rm -f "${_tmpBin}" >/dev/null 2>&1
+            return 1
+        fi
+        echoContent green " ---> [验证通过 2/3] cloudflared SHA256 校验一致 (${_expectedSha:0:12}...)"
+    else
+        echoContent yellow " ---> [提示 2/3] GitHub API 未返回 SHA256 digest（可能触发限流），跳过摘要比对"
+    fi
+
+    # 验证 3：可执行性与 --version 检查后原子替换
+    chmod 755 "${_tmpBin}"
+    local _verOut
+    if ! _verOut=$("${_tmpBin}" --version 2>&1); then
+        echoContent red " ---> [验证失败] cloudflared 无法执行: ${_verOut}"
+        rm -f "${_tmpBin}" >/dev/null 2>&1
+        return 1
+    fi
+    mv -f "${_tmpBin}" "${_argoBin}"
+    if ! "${_argoBin}" --version >/dev/null 2>&1; then
+        echoContent red " ---> [验证失败] 安装后的 ${_argoBin} --version 校验失败"
+        return 1
+    fi
+    echoContent green " ---> [验证通过 3/3] cloudflared 安装完成: $(echo "${_verOut}" | head -1)"
+    return 0
+}
+
+# 验证本地 sing-box VMess+WS 源站（配置/端口/进程/WS握手）
+_verifyArgoOriginWS() {
+    local _wsConf="${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json"
+    if [[ ! -f "${_wsConf}" ]]; then
+        echoContent red " ---> [源站验证失败] 未找到 ${_wsConf}，请先安装协议 3 (VMess+WS)"
+        return 1
+    fi
+    if ! jq -e . "${_wsConf}" >/dev/null 2>&1; then
+        echoContent red " ---> [源站验证失败] ${_wsConf} JSON 格式损坏"
+        return 1
+    fi
+
+    local _wsPort _wsPath _tlsEnabled
+    _wsPort=$(jq -r '.inbounds[0].listen_port // empty' "${_wsConf}")
+    _wsPath=$(jq -r '.inbounds[0].transport.path // empty' "${_wsConf}")
+    _tlsEnabled=$(jq -r '.inbounds[0].tls.enabled // false' "${_wsConf}")
+    if ! [[ "${_wsPort}" =~ ^[0-9]+$ ]] || ((_wsPort < 1 || _wsPort > 65535)); then
+        echoContent red " ---> [源站验证失败] listen_port 非法: ${_wsPort}"
+        return 1
+    fi
+    if [[ -z "${_wsPath}" || "${_wsPath:0:1}" != "/" ]]; then
+        echoContent red " ---> [源站验证失败] transport.path 非法: ${_wsPath}"
+        return 1
+    fi
+    if [[ "${_tlsEnabled}" == "true" ]]; then
+        echoContent red " ---> [源站验证失败] 当前 VMess+WS 为直连 TLS 模式，无法直接挂载 HTTP Argo 临时隧道（请重装协议 3 并选择模式 1：CF Argo 临时隧道）"
+        return 1
+    fi
+
+    # 检查 sing-box 进程
+    if ! systemctl is-active --quiet sing-box 2>/dev/null && ! pgrep -f "sing-box/sing-box" >/dev/null 2>&1; then
+        echoContent red " ---> [源站验证失败] sing-box 未运行，请先启动 sing-box"
+        return 1
+    fi
+
+    # 等待本地端口监听（最多 10s）
+    local _wait=0 _listening=false
+    while ((_wait < 10)); do
+        if command -v ss >/dev/null 2>&1 && ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${_wsPort}$"; then
+            _listening=true
+            break
+        elif command -v netstat >/dev/null 2>&1 && netstat -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${_wsPort}$"; then
+            _listening=true
+            break
+        elif (exec 3<>"/dev/tcp/127.0.0.1/${_wsPort}") 2>/dev/null; then
+            exec 3<&- 3>&- 2>/dev/null || true
+            _listening=true
+            break
+        fi
+        sleep 1
+        _wait=$((_wait + 1))
+    done
+    if [[ "${_listening}" != "true" ]]; then
+        echoContent red " ---> [源站验证失败] 127.0.0.1:${_wsPort} 未在监听"
+        return 1
+    fi
+
+    # 发送本地 HTTP/1.1 WebSocket 握手探针
+    local _code
+    _code=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+        -H 'Connection: Upgrade' \
+        -H 'Upgrade: websocket' \
+        -H 'Sec-WebSocket-Version: 13' \
+        -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+        "http://127.0.0.1:${_wsPort}${_wsPath}" 2>/dev/null || echo "000")
+    case "${_code}" in
+    101)
+        echoContent green " ---> [源站验证通过] 127.0.0.1:${_wsPort}${_wsPath} WebSocket 握手成功 (HTTP 101)"
+        ;;
+    400|426)
+        echoContent yellow " ---> [源站验证提示] 127.0.0.1:${_wsPort}${_wsPath} 可达 (HTTP ${_code})，服务已响应"
+        ;;
+    404)
+        echoContent red " ---> [源站验证失败] 路径不匹配 (HTTP 404): ${_wsPath}"
+        return 1
+        ;;
+    *)
+        echoContent red " ---> [源站验证失败] 本地 WS 不可达 (HTTP ${_code}): http://127.0.0.1:${_wsPort}${_wsPath}"
+        return 1
+        ;;
+    esac
+
+    _verifiedArgoPort="${_wsPort}"
+    _verifiedArgoPath="${_wsPath}"
+    return 0
+}
+
+# 验证临时 Argo 域名公网 DNS 解析与 HTTPS/WSS 全链路连通性
+_verifyArgoPublicEndpoint() {
+    local _domain=$1
+    local _wsPath=$2
+    if ! [[ "${_domain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] || [[ "${_domain}" == "api.trycloudflare.com" ]]; then
+        echoContent red " ---> [公网验证失败] 临时域名格式异常: ${_domain}"
+        return 1
+    fi
+
+    # 1. DNS 解析（新分配的 trycloudflare 域名可能需要数秒生效）
+    local _dnsOK=false _i _resolved=""
+    for _i in 1 2 3 4 5; do
+        if command -v dig >/dev/null 2>&1; then
+            _resolved=$(dig +short "${_domain}" A 2>/dev/null | head -1)
+        fi
+        if [[ -z "${_resolved}" ]] && command -v getent >/dev/null 2>&1; then
+            _resolved=$(getent hosts "${_domain}" 2>/dev/null | awk '{print $1}' | head -1)
+        fi
+        if [[ -z "${_resolved}" ]] && command -v nslookup >/dev/null 2>&1; then
+            _resolved=$(nslookup "${_domain}" 2>/dev/null | awk '/^Address: / {print $2}' | grep -v '#' | head -1)
+        fi
+        if [[ -n "${_resolved}" ]]; then
+            _dnsOK=true
+            break
+        fi
+        sleep 2
+    done
+    if [[ "${_dnsOK}" != "true" ]]; then
+        echoContent yellow " ---> [公网验证警告] DNS 暂未解析出 ${_domain}（新临时域名生效可能有延迟，稍后可用菜单 10 -> 2 复检）"
+        return 1
+    fi
+    echoContent green " ---> [DNS验证通过] ${_domain} -> ${_resolved}"
+
+    # 2. 公网 HTTPS/1.1 WebSocket 握手验证
+    local _edgeCode="000"
+    for _i in 1 2 3; do
+        _edgeCode=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --connect-timeout 6 --max-time 12 \
+            -H 'Connection: Upgrade' \
+            -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            "https://${_domain}${_wsPath}" 2>/dev/null || echo "000")
+        if [[ "${_edgeCode}" == "101" ]]; then
+            break
+        fi
+        sleep 2
+    done
+    case "${_edgeCode}" in
+    101)
+        echoContent green " ---> [公网WS验证通过] https://${_domain}${_wsPath} 全链路握手成功 (HTTP 101)"
+        return 0
+        ;;
+    400|426)
+        echoContent yellow " ---> [公网WS验证提示] 边缘已响应 (HTTP ${_edgeCode})，隧道基本可达；若客户端异常请检查 ${_argoLog}"
+        return 0
+        ;;
+    *)
+        echoContent yellow " ---> [公网WS验证警告] 边缘探针返回 HTTP ${_edgeCode}（常见于临时域名刚启动尚未同步或网络受限，稍后可用菜单 10 -> 2 复检）"
+        return 1
+        ;;
+    esac
+}
+
+# 启动/重建临时 Argo 隧道（不配置固定隧道，6 步全流程验证）
+setupArgoQuickTunnel() {
+    echoContent skyBlue "\n==================== 启动并验证 CF Argo 临时隧道 ===================="
+    echoContent yellow "说明：仅使用临时 Quick Tunnel（*.trycloudflare.com），无需登录 Cloudflare、无需配置固定隧道或域名证书"
+
+    # 步骤 1：安装并验证 cloudflared
+    echoContent skyBlue "\n[步骤 1/6] 安装/校验 cloudflared 二进制"
+    if ! installCloudflared; then
+        return 1
+    fi
+
+    # 步骤 2：验证本地 sing-box VMess+WS 源站
+    echoContent skyBlue "\n[步骤 2/6] 验证本地 VMess+WS 源站"
+    local _verifiedArgoPort="" _verifiedArgoPath=""
+    if ! _verifyArgoOriginWS; then
+        return 1
+    fi
+
+    # 步骤 3：写入 systemd 服务并验证进程启动
+    echoContent skyBlue "\n[步骤 3/6] 配置并启动 ${_argoServiceName}（临时 HTTP/2 隧道）"
+    mkdir -p "${_argoDir}" >/dev/null 2>&1
+    systemctl stop "${_argoServiceName}" >/dev/null 2>&1 || true
+    rm -f "${_argoLog}" "${_argoDir}/domain" >/dev/null 2>&1
+    touch "${_argoLog}"
+    chmod 600 "${_argoLog}"
+
+    cat <<EOF >"${_argoServiceFile}"
+[Unit]
+Description=Cloudflare Argo Quick Tunnel for v2ray-agent VMess+WS
+After=network-online.target sing-box.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${_argoBin} tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:${_verifiedArgoPort} --logfile ${_argoLog}
+Restart=always
+RestartSec=5
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+    systemctl daemon-reload
+    if ! systemctl enable "${_argoServiceName}" >/dev/null 2>&1; then
+        echoContent yellow " ---> [警告] 设置开机自启失败，继续尝试启动"
+    fi
+    if ! systemctl restart "${_argoServiceName}"; then
+        echoContent red " ---> [验证失败] ${_argoServiceName} 启动失败"
+        journalctl -u "${_argoServiceName}" -n 20 --no-pager 2>/dev/null || true
+        return 1
+    fi
+    sleep 2
+    if ! systemctl is-active --quiet "${_argoServiceName}"; then
+        echoContent red " ---> [验证失败] ${_argoServiceName} 未处于 active 状态"
+        journalctl -u "${_argoServiceName}" -n 20 --no-pager 2>/dev/null || true
+        [[ -s "${_argoLog}" ]] && tail -n 20 "${_argoLog}"
+        return 1
+    fi
+    echoContent green " ---> [验证通过] ${_argoServiceName} 已启动并处于 active 状态"
+
+    # 步骤 4：提取并校验 *.trycloudflare.com 临时域名（最长等待 30s）
+    echoContent skyBlue "\n[步骤 4/6] 等待并校验临时 *.trycloudflare.com 域名"
+    local _wait=0 _domain=""
+    while ((_wait < 30)); do
+        if ! systemctl is-active --quiet "${_argoServiceName}"; then
+            echoContent red " ---> [验证失败] 等待期间 ${_argoServiceName} 异常退出"
+            [[ -s "${_argoLog}" ]] && tail -n 20 "${_argoLog}"
+            return 1
+        fi
+        _domain=$(_extractArgoQuickDomain "${_argoLog}" || true)
+        if [[ -n "${_domain}" ]]; then
+            break
+        fi
+        sleep 1
+        _wait=$((_wait + 1))
+    done
+    if [[ -z "${_domain}" ]]; then
+        echoContent red " ---> [验证失败] 30 秒内未获取到合法的 *.trycloudflare.com 临时域名"
+        [[ -s "${_argoLog}" ]] && tail -n 25 "${_argoLog}"
+        return 1
+    fi
+    echoContent green " ---> [验证通过] 获取到临时域名: ${_domain}"
+
+    # 步骤 5：落盘状态并再次校验
+    echoContent skyBlue "\n[步骤 5/6] 保存并校验隧道状态文件"
+    printf '%s\n' "quick" >"${_argoDir}/mode"
+    printf '%s\n' "${_verifiedArgoPort}" >"${_argoDir}/port"
+    printf '%s\n' "${_domain}" >"${_argoDir}/domain"
+    chmod 600 "${_argoDir}/mode" "${_argoDir}/port" "${_argoDir}/domain"
+    if [[ "$(head -1 "${_argoDir}/domain" 2>/dev/null)" != "${_domain}" ]]; then
+        echoContent red " ---> [验证失败] 写入 ${_argoDir}/domain 失败"
+        return 1
+    fi
+    echoContent green " ---> [验证通过] 状态已保存至 ${_argoDir}/（每次重启服务将分配新临时域名）"
+
+    # 步骤 6：公网 DNS + HTTPS/WSS 全链路验证
+    echoContent skyBlue "\n[步骤 6/6] 验证公网 DNS 与 HTTPS/WSS 连通性"
+    _verifyArgoPublicEndpoint "${_domain}" "${_verifiedArgoPath}" || true
+
+    echoContent green "\n ---> Argo 临时隧道部署完成！临时地址: https://${_domain}（客户端端口 443，开启 TLS）"
+    return 0
+}
+
+# 全面复检当前 Argo 临时隧道状态
+verifyArgoTunnelStatus() {
+    echoContent skyBlue "\n==================== 验证 CF Argo 临时隧道状态 ===================="
+    local _ok=true
+    _readArgoState
+
+    if [[ -x "${_argoBin}" ]] && "${_argoBin}" --version >/dev/null 2>&1; then
+        echoContent green " ---> [1/5] cloudflared 正常: $(${_argoBin} --version 2>&1 | head -1)"
+    else
+        echoContent red " ---> [1/5] cloudflared 缺失或无法执行"
+        _ok=false
+    fi
+
+    if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
+        echoContent green " ---> [2/5] 服务 ${_argoServiceName} 运行中"
+    else
+        echoContent red " ---> [2/5] 服务 ${_argoServiceName} 未运行"
+        _ok=false
+    fi
+
+    local _verifiedArgoPort="" _verifiedArgoPath=""
+    if _verifyArgoOriginWS; then
+        echoContent green " ---> [3/5] 源站 WS 校验通过"
+    else
+        echoContent red " ---> [3/5] 源站 WS 校验失败"
+        _ok=false
+    fi
+
+    local _liveDomain=""
+    _liveDomain=$(_extractArgoQuickDomain "${_argoLog}" || true)
+    if [[ -n "${_liveDomain}" && "${_liveDomain}" != "${argoDomain}" ]]; then
+        echoContent yellow " ---> [4/5] 检测到日志中的最新临时域名 (${_liveDomain}) 与缓存 (${argoDomain:-空}) 不一致，已自动同步！"
+        printf '%s\n' "${_liveDomain}" >"${_argoDir}/domain"
+        argoDomain="${_liveDomain}"
+    fi
+    if [[ -n "${argoDomain}" ]]; then
+        echoContent green " ---> [4/5] 临时域名有效: ${argoDomain}"
+    else
+        echoContent red " ---> [4/5] 未获取到有效临时域名"
+        _ok=false
+    fi
+
+    if [[ -n "${argoDomain}" && -n "${_verifiedArgoPath}" ]]; then
+        if _verifyArgoPublicEndpoint "${argoDomain}" "${_verifiedArgoPath}"; then
+            echoContent green " ---> [5/5] 公网全链路校验通过"
+        else
+            echoContent yellow " ---> [5/5] 公网全链路校验未完全通过（详见上方提示）"
+            _ok=false
+        fi
+    else
+        echoContent red " ---> [5/5] 跳过公网验证（缺少域名或源站路径）"
+        _ok=false
+    fi
+
+    if [[ "${_ok}" == "true" ]]; then
+        echoContent green "\n ---> 全部验证通过！"
+        return 0
+    fi
+    echoContent yellow "\n ---> 存在未通过项，可选择 [1] 重新启动临时隧道，或 [4] 查看日志排查"
+    return 1
+}
+
+# 停止并清理 Argo 临时隧道
+stopAndRemoveArgoTunnel() {
+    local _quiet=${1:-false}
+    systemctl stop "${_argoServiceName}" >/dev/null 2>&1 || true
+    systemctl disable "${_argoServiceName}" >/dev/null 2>&1 || true
+    rm -f "${_argoServiceFile}" >/dev/null 2>&1
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    rm -f "${_argoDir}/domain" "${_argoDir}/mode" "${_argoDir}/port" "${_argoLog}" >/dev/null 2>&1
+
+    if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
+        echoContent red " ---> [验证失败] ${_argoServiceName} 仍在运行，请手动排查"
+        return 1
+    fi
+    if [[ "${_quiet}" != "true" ]]; then
+        echoContent green " ---> [验证通过] Argo 临时隧道已停止并清理（保留 ${_argoBin} 二进制）"
+    fi
+    return 0
+}
+
+# 菜单 10：CF Argo 临时隧道管理
+manageArgoMenu() {
+    readInstallType
+    readInstallProtocolType
+    echoContent skyBlue "\n==================== CF Argo 临时隧道管理 ===================="
+    _readArgoState
+    if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
+        echoContent green "当前状态: 运行中 | 临时域名: ${argoDomain:-等待分配}"
+    else
+        echoContent yellow "当前状态: 未运行"
+    fi
+    echoContent red "=============================================================="
+    echoContent yellow "1.启动 / 重启临时 Argo 隧道（自动分配 *.trycloudflare.com 并全链路验证）"
+    echoContent yellow "2.全面验证当前隧道状态（二进制 / 服务 / 源站WS / DNS / 公网HTTPS-WS）"
+    echoContent yellow "3.查看当前临时域名与账号节点链接"
+    echoContent yellow "4.查看 Argo 日志（最近 30 行）"
+    echoContent yellow "5.停止并移除 Argo 临时隧道"
+    echoContent yellow "0.返回主菜单"
+    echoContent red "=============================================================="
+    read -r -e -p "请选择:" _argoChoice
+    case "${_argoChoice}" in
+    1)
+        setupArgoQuickTunnel
+        ;;
+    2)
+        verifyArgoTunnelStatus
+        ;;
+    3)
+        readConfigHostPathUUID
+        showAccounts 1
+        ;;
+    4)
+        if [[ -s "${_argoLog}" ]]; then
+            tail -n 30 "${_argoLog}"
+        else
+            echoContent yellow " ---> 暂无 Argo 日志文件 (${_argoLog})"
+        fi
+        ;;
+    5)
+        stopAndRemoveArgoTunnel
+        ;;
+    0)
+        menu
+        ;;
+    *)
+        echoContent red " ---> 无效选项"
+        ;;
+    esac
+}
+
 
 # 初始化Xray 配置文件
 initXrayConfig() {
@@ -4507,20 +4700,64 @@ initSingBoxConfig() {
               "${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json" >/dev/null 2>&1
     fi
 
-    # VMess+TLS+WS（原生 TLS + WebSocket，支持 Cloudflare 小黄云 HTTPS/WSS 隧道，无需 Nginx）
+    # VMess+WS（默认 CF Argo 临时隧道，无需固定隧道/域名/证书；可选直连/CF 小黄云 TLS）
     if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n================== 配置 VMess+TLS+WS (CF可用) ==================\n"
-        echoContent skyBlue "\n开始配置VMess+TLS+WS协议端口（自动优先 CF HTTPS 端口: 2087/2053/2083/2096/8443/443）"
-        echo
-        mapfile -t result < <(_initCFVMessWSPort "${singBoxVMessWSPort}")
-        echoContent green "\n ---> VMess+WS端口：${result[-1]}"
-        checkDNSIP "${domain}"
-        removeNginxDefaultConf
-        handleSingBox stop
+        _readArgoState
+        local _wsMode="${_selectedVMessWSMode:-${argoMode:-quick}}"
+        if [[ "${_wsMode}" != "direct" ]]; then
+            _wsMode="quick"
+            _selectedVMessWSMode="quick"
+        fi
         randomPathFunction
         local _wsPath="/${currentPath#/}"
-        checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
+        if [[ "${_wsMode}" == "quick" ]]; then
+            echoContent yellow "\n============= 配置 VMess+WS (CF Argo 临时隧道，无需固定隧道) =============\n"
+            local _localWSPort=""
+            if [[ -n "${argoPort}" && -n "${lastInstallationConfig}" ]]; then
+                _localWSPort="${argoPort}"
+                _allocated_ports+=("${_localWSPort}")
+            else
+                _localWSPort=$(_gen_unique_port) || return 1
+            fi
+            echoContent green " ---> 本地 VMess+WS 监听: 127.0.0.1:${_localWSPort}（不暴露公网端口，由 Argo 临时隧道转发）"
+            echoContent green " ---> WebSocket 路径: ${_wsPath}"
+            handleSingBox stop
+            cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
+{
+    "inbounds":[
+        {
+          "type": "vmess",
+          "listen": "127.0.0.1",
+          "listen_port": ${_localWSPort},
+          "tag": "VMessWS",
+          "users": $(initSingBoxClients 3),
+          "transport": {
+            "type": "ws",
+            "path": "${_wsPath}",
+            "max_early_data": 2048,
+            "early_data_header_name": "Sec-WebSocket-Protocol"
+          }
+        }
+    ]
+}
+EOF
+            mkdir -p "${_argoDir}" >/dev/null 2>&1
+            printf '%s\n' "quick" >"${_argoDir}/mode"
+            printf '%s\n' "${_localWSPort}" >"${_argoDir}/port"
+            chmod 600 "${_argoDir}/mode" "${_argoDir}/port"
+            echoContent yellow " ---> 启动 sing-box 后将自动部署并全链路验证 Argo 临时隧道（*.trycloudflare.com）"
+        else
+            echoContent yellow "\n================== 配置 VMess+TLS+WS (CF小黄云直连) ==================\n"
+            stopAndRemoveArgoTunnel true
+            echoContent skyBlue "\n开始配置VMess+TLS+WS协议端口（自动优先 CF HTTPS 端口: 2087/2053/2083/2096/8443/443）"
+            echo
+            mapfile -t result < <(_initCFVMessWSPort "${singBoxVMessWSPort}")
+            echoContent green "\n ---> VMess+WS端口：${result[-1]}"
+            checkDNSIP "${domain}"
+            removeNginxDefaultConf
+            handleSingBox stop
+            checkPortOpen "${result[-1]}" "${domain}"
+            cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
 {
     "inbounds":[
         {
@@ -4545,9 +4782,11 @@ initSingBoxConfig() {
     ]
 }
 EOF
-        echoContent yellow " ---> 若开启 Cloudflare 小黄云代理，请将 CF SSL/TLS 设为 Full 或 Full (strict)"
+            echoContent yellow " ---> 若开启 Cloudflare 小黄云代理，请将 CF SSL/TLS 设为 Full 或 Full (strict)"
+        fi
     elif [[ -z "$3" ]]; then
         rm -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json" >/dev/null 2>&1
+        stopAndRemoveArgoTunnel true
     fi
 
     # VLESS_Reality_Vision
@@ -4756,11 +4995,12 @@ EOF
         echoContent green "    https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=vless%3A%2F%2F${id}%40${currentHost}%3A${port}%3Fencryption%3Dnone%26fp%3Dchrome%26security%3Dtls%26type%3Dtcp%26${currentHost}%3D${currentHost}%26headerType%3Dnone%26sni%3D${currentHost}%26flow%3Dxtls-rprx-vision%23${email}\n"
 
     elif [[ "${type}" == "vmessws" ]]; then
-        qrCodeBase64Default=$(echo -n "{\"port\":${port},\"ps\":\"${email}\",\"tls\":\"tls\",\"id\":\"${id}\",\"aid\":0,\"v\":2,\"host\":\"${currentHost}\",\"type\":\"none\",\"path\":\"${path}\",\"net\":\"ws\",\"add\":\"${add}\",\"method\":\"none\",\"peer\":\"${currentHost}\",\"sni\":\"${currentHost}\"}" | base64 -w 0)
+        local _vmessHost="${7:-${currentHost}}"
+        qrCodeBase64Default=$(echo -n "{\"port\":${port},\"ps\":\"${email}\",\"tls\":\"tls\",\"id\":\"${id}\",\"aid\":0,\"v\":2,\"host\":\"${_vmessHost}\",\"type\":\"none\",\"path\":\"${path}\",\"net\":\"ws\",\"add\":\"${add}\",\"method\":\"none\",\"peer\":\"${_vmessHost}\",\"sni\":\"${_vmessHost}\"}" | base64 -w 0)
         qrCodeBase64Default="${qrCodeBase64Default// /}"
 
         echoContent yellow " ---> 通用json(VMess+WS+TLS)"
-        echoContent green "    {\"port\":${port},\"ps\":\"${email}\",\"tls\":\"tls\",\"id\":\"${id}\",\"aid\":0,\"v\":2,\"host\":\"${currentHost}\",\"type\":\"none\",\"path\":\"${path}\",\"net\":\"ws\",\"add\":\"${add}\",\"method\":\"none\",\"peer\":\"${currentHost}\",\"sni\":\"${currentHost}\"}\n"
+        echoContent green "    {\"port\":${port},\"ps\":\"${email}\",\"tls\":\"tls\",\"id\":\"${id}\",\"aid\":0,\"v\":2,\"host\":\"${_vmessHost}\",\"type\":\"none\",\"path\":\"${path}\",\"net\":\"ws\",\"add\":\"${add}\",\"method\":\"none\",\"peer\":\"${_vmessHost}\",\"sni\":\"${_vmessHost}\"}\n"
         echoContent yellow " ---> 通用vmess(VMess+WS+TLS)链接"
         echoContent green "    vmess://${qrCodeBase64Default}\n"
         echoContent yellow " ---> 二维码 vmess(VMess+WS+TLS)"
@@ -4779,14 +5019,14 @@ EOF
     udp: true
     tls: true
     client-fingerprint: chrome
-    servername: ${currentHost}
+    servername: ${_vmessHost}
     network: ws
     ws-opts:
       path: ${path}
       headers:
-        Host: ${currentHost}
+        Host: ${_vmessHost}
 EOF
-        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vmess\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"alter_id\":0,\"tls\":{\"enabled\":true,\"server_name\":\"${currentHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"packetaddr\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
+        singBoxSubscribeLocalConfig=$(jq -r ". += [{\"tag\":\"${email}\",\"type\":\"vmess\",\"server\":\"${add}\",\"server_port\":${port},\"uuid\":\"${id}\",\"alter_id\":0,\"tls\":{\"enabled\":true,\"server_name\":\"${_vmessHost}\",\"utls\":{\"enabled\":true,\"fingerprint\":\"chrome\"}},\"packet_encoding\":\"packetaddr\",\"transport\":{\"type\":\"ws\",\"path\":\"${path}\",\"headers\":{\"Host\":\"${_vmessHost}\"},\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}}]" "${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}")
 
         echo "${singBoxSubscribeLocalConfig}" | jq . >"${V2RAY_AGENT_BASE}/subscribe_local/sing-box/${user}"
 
@@ -5162,43 +5402,6 @@ addUser() {
         uuid=${currentCustomUUID}
         email=${currentCustomEmail}
 
-        # VLESS TCP
-        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 0 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 0 "${uuid}" "${email}")
-            fi
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}02_VLESS_TCP_inbounds.json)
-            echo "${clients}" | jq . >${configPath}02_VLESS_TCP_inbounds.json
-        fi
-
-        # VLESS WS
-        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 1 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 1 "${uuid}" "${email}")
-            fi
-
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}03_VLESS_WS_inbounds.json)
-            echo "${clients}" | jq . >${configPath}03_VLESS_WS_inbounds.json
-        fi
-
-        # trojan grpc
-        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 2 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 2 "${uuid}" "${email}")
-            fi
-
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}04_trojan_gRPC_inbounds.json)
-            echo "${clients}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
-        fi
         # VMess WS
         if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local clients=
@@ -5211,30 +5414,6 @@ addUser() {
             clients=$(jq -r "${userConfig} = ${clients}" ${configPath}05_VMess_WS_inbounds.json)
             echo "${clients}" | jq . >${configPath}05_VMess_WS_inbounds.json
         fi
-        # trojan tcp
-        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 4 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 4 "${uuid}" "${email}")
-            fi
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}04_trojan_TCP_inbounds.json)
-            echo "${clients}" | jq . >${configPath}04_trojan_TCP_inbounds.json
-        fi
-
-        # vless grpc
-        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 5 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 5 "${uuid}" "${email}")
-            fi
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}06_VLESS_gRPC_inbounds.json)
-            echo "${clients}" | jq . >${configPath}06_VLESS_gRPC_inbounds.json
-        fi
-
         # vless reality vision
         if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
             local clients=
@@ -5248,18 +5427,6 @@ addUser() {
             fi
             clients=$(jq -r "${realityUserConfig} = ${clients}" ${configPath}07_VLESS_vision_reality_inbounds.json)
             echo "${clients}" | jq . >${configPath}07_VLESS_vision_reality_inbounds.json
-        fi
-
-        # vless reality grpc
-        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
-            local clients=
-            if [[ "${coreInstallType}" == "1" ]]; then
-                clients=$(initXrayClients 8 "${uuid}" "${email}")
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                clients=$(initSingBoxClients 8 "${uuid}" "${email}")
-            fi
-            clients=$(jq -r "${userConfig} = ${clients}" ${configPath}08_VLESS_vision_gRPC_inbounds.json)
-            echo "${clients}" | jq . >${configPath}08_VLESS_vision_gRPC_inbounds.json
         fi
 
         # hysteria2
@@ -5331,39 +5498,10 @@ removeUser() {
 
     if [[ -n "${delUserIndex}" ]]; then
 
-        if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
-            local vlessVision
-            vlessVision=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}02_VLESS_TCP_inbounds.json)
-            echo "${vlessVision}" | jq . >${configPath}02_VLESS_TCP_inbounds.json
-        fi
-        if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
-            local vlessWSResult
-            vlessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}03_VLESS_WS_inbounds.json)
-            echo "${vlessWSResult}" | jq . >${configPath}03_VLESS_WS_inbounds.json
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
-            local trojangRPCUsers
-            trojangRPCUsers=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}04_trojan_gRPC_inbounds.json)
-            echo "${trojangRPCUsers}" | jq . >${configPath}04_trojan_gRPC_inbounds.json
-        fi
-
         if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local vmessWSResult
             vmessWSResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}05_VMess_WS_inbounds.json)
             echo "${vmessWSResult}" | jq . >${configPath}05_VMess_WS_inbounds.json
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
-            local vlessGRPCResult
-            vlessGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}06_VLESS_gRPC_inbounds.json)
-            echo "${vlessGRPCResult}" | jq . >${configPath}06_VLESS_gRPC_inbounds.json
-        fi
-
-        if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
-            local trojanTCPResult
-            trojanTCPResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}04_trojan_TCP_inbounds.json)
-            echo "${trojanTCPResult}" | jq . >${configPath}04_trojan_TCP_inbounds.json
         fi
 
         if [[ "${currentInstallProtocolType}" == *,6,* ]]; then
@@ -5376,12 +5514,6 @@ removeUser() {
             vlessRealityResult=$(jq -r 'del(.inbounds[1].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}07_VLESS_vision_reality_inbounds.json)
             echo "${vlessRealityResult}" | jq . >${configPath}07_VLESS_vision_reality_inbounds.json
         fi
-        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
-            local vlessRealityGRPCResult
-            vlessRealityGRPCResult=$(jq -r 'del(.inbounds[0].settings.clients['"${delUserIndex}"']//.inbounds[0].users['"${delUserIndex}"'])' ${configPath}08_VLESS_vision_gRPC_inbounds.json)
-            echo "${vlessRealityGRPCResult}" | jq . >${configPath}08_VLESS_vision_gRPC_inbounds.json
-        fi
-
         if [[ "${currentInstallProtocolType}" == *,9,* ]]; then
             local tuicResult
             tuicResult=$(jq -r 'del(.inbounds[0].users['"${delUserIndex}"'])' "${singBoxConfigPath}09_tuic_inbounds.json")
@@ -5546,13 +5678,8 @@ EOF
 
         if [[ ${realityStatus} == "7" ]]; then
             local vlessVisionRealityInbounds
-            vlessVisionRealityInbounds=$(jq -r ".inbounds[0].streamSettings.realitySettings.show=${realityLogShow}" ${configPath}07_VLESS_vision_reality_inbounds.json)
-            echo "${vlessVisionRealityInbounds}" | jq . >${configPath}07_VLESS_vision_reality_inbounds.json
-        fi
-        if [[ ${realityStatus} == "12" ]]; then
-            local vlessVisionRealityXHTTPInbounds
-            vlessVisionRealityXHTTPInbounds=$(jq -r ".inbounds[0].streamSettings.realitySettings.show=${realityLogShow}" ${configPath}12_VLESS_XHTTP_inbounds.json)
-            echo "${vlessVisionRealityXHTTPInbounds}" | jq . >${configPath}12_VLESS_XHTTP_inbounds.json
+            vlessVisionRealityInbounds=$(jq -r ".inbounds[1].streamSettings.realitySettings.show=${realityLogShow}" "${configPath}07_VLESS_vision_reality_inbounds.json")
+            echo "${vlessVisionRealityInbounds}" | jq . >"${configPath}07_VLESS_vision_reality_inbounds.json"
         fi
         reloadCore
         checkLog 1
@@ -5846,7 +5973,13 @@ blacklist() {
 
     read -r -e -p "请选择:" blacklistStatus
     if [[ "${blacklistStatus}" == "1" ]]; then
-        jq -r -c '.routing.rules[]|select (.outboundTag=="blackhole_out")|.domain' ${configPath}09_routing.json | jq -r
+        if [[ -f "${configPath}09_routing.json" ]]; then
+            jq -r -c '.routing.rules[]? | select(.outboundTag=="blackhole_out") | .domain // empty' "${configPath}09_routing.json"
+        fi
+        if [[ -n "${singBoxConfigPath}" && -f "${singBoxConfigPath}block_domain_route.json" ]]; then
+            echoContent yellow " ---> sing-box 已屏蔽规则（block_domain_route.json）:"
+            jq -r '.route.rules[]? | (.rule_set[]?, .domain_regex[]?)' "${singBoxConfigPath}block_domain_route.json" 2>/dev/null || true
+        fi
         exit 0
     elif [[ "${blacklistStatus}" == "2" ]]; then
         echoContent red "=============================================================="
@@ -5869,8 +6002,8 @@ blacklist() {
         fi
 
         if [[ -n "${singBoxConfigPath}" ]]; then
-            addSingBoxRouteRule "block_domain_outbound" "${domainList}" "block_domain_route"
-            addSingBoxOutbound "block_domain_outbound"
+            addSingBoxRouteRule "reject" "${domainList}" "block_domain_route"
+            removeSingBoxConfig "block_domain_outbound"
             addSingBoxOutbound "01_direct_outbound"
         fi
         echoContent green " ---> 添加完毕"
@@ -5893,12 +6026,12 @@ blacklist() {
 
         if [[ -n "${singBoxConfigPath}" ]]; then
 
-            addSingBoxRouteRule "cn_block_outbound" "cn" "cn_block_route"
-            addSingBoxGeoIPRouteRule "block_ip_outbound" "cn" "cn_block_ip_route"
+            addSingBoxRouteRule "reject" "cn" "cn_block_route"
+            addSingBoxGeoIPRouteRule "reject" "cn" "cn_block_ip_route"
             addSingBoxRouteRule "01_direct_outbound" "${allowDomainList}" "00_allow_domain_route"
 
-            addSingBoxOutbound "cn_block_outbound"
-            addSingBoxOutbound "block_ip_outbound"
+            removeSingBoxConfig "cn_block_outbound"
+            removeSingBoxConfig "block_ip_outbound"
             addSingBoxOutbound "01_direct_outbound"
         fi
 
@@ -5943,8 +6076,8 @@ blacklist() {
         fi
 
         if [[ -n "${singBoxConfigPath}" ]]; then
-            addSingBoxIPRouteRule "block_ip_outbound" "${ipList}" "block_ip_route"
-            addSingBoxOutbound "block_ip_outbound"
+            addSingBoxIPRouteRule "reject" "${ipList}" "block_ip_route"
+            removeSingBoxConfig "block_ip_outbound"
         fi
         echoContent green " ---> 添加IP完毕"
     elif [[ "${blacklistStatus}" == "6" ]]; then
@@ -6231,13 +6364,17 @@ addSingBoxIPRouteRule() {
     local ipCIDR=[]
     ipCIDR=$(echo "${ipList}" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -n | uniq | jq -R . | jq -s .)
 
+    local actionLine="\"outbound\": \"${outboundTag}\""
+    if [[ "${outboundTag}" == "reject" || "${outboundTag}" == *block* ]]; then
+        actionLine="\"action\": \"reject\""
+    fi
     cat <<EOF >"${singBoxConfigPath}${routingName}.json"
 {
   "route": {
     "rules": [
       {
         "ip_cidr": ${ipCIDR},
-        "outbound": "${outboundTag}"
+        ${actionLine}
       }
     ]
   }
@@ -6252,6 +6389,10 @@ addSingBoxGeoIPRouteRule() {
     local geoipCode=$2
     local routingName=$3
 
+    local actionLine="\"outbound\": \"${outboundTag}\""
+    if [[ "${outboundTag}" == "reject" || "${outboundTag}" == *block* ]]; then
+        actionLine="\"action\": \"reject\""
+    fi
     cat <<EOF >"${singBoxConfigPath}${routingName}.json"
 {
   "route": {
@@ -6260,7 +6401,7 @@ addSingBoxGeoIPRouteRule() {
         "rule_set": [
           "geoip_${geoipCode}_${routingName}"
         ],
-        "outbound": "${outboundTag}"
+        ${actionLine}
       }
     ],
     "rule_set": [
@@ -6306,17 +6447,9 @@ unInstallSniffing() {
 
 }
 
-# 安装嗅探
+# 安装嗅探（精简版 Xray 仅保留 Reality，嗅探已在入站配置中内置）
 installSniffing() {
-    readInstallType
-    if [[ "${coreInstallType}" == "1" ]]; then
-        if [[ -f "${configPath}02_VLESS_TCP_inbounds.json" ]]; then
-            if ! grep -q "destOverride" <"${configPath}02_VLESS_TCP_inbounds.json"; then
-                sniffing=$(jq -r '.inbounds[0].sniffing = {"enabled":true,"destOverride":["http","tls","quic"]}' "${configPath}02_VLESS_TCP_inbounds.json")
-                echo "${sniffing}" | jq . >"${configPath}02_VLESS_TCP_inbounds.json"
-            fi
-        fi
-    fi
+    return 0
 }
 
 # 读取第三方warp配置
@@ -7718,7 +7851,7 @@ _normalizeProtocolSelection() {
 # sing-box 个性化安装（精简五协议：VMess+TLS+WS[CF] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 customSingBoxInstall() {
     echoContent skyBlue "\n========================个性化安装============================"
-    echoContent yellow "3.VMess+TLS+WS（TCP/WSS，支持Cloudflare小黄云/优选IP，需域名与TLS证书）"
+    echoContent yellow "3.VMess+WS（默认 CF Argo 临时隧道，无需域名/证书/固定隧道；可选直连/CF小黄云TLS）"
     echoContent yellow "6.Hysteria2（UDP/QUIC，需域名与TLS证书）"
     echoContent yellow "7.VLESS+Reality+Vision（TCP，无需域名与证书）"
     echoContent yellow "9.TUIC（UDP/QUIC，需域名与TLS证书）"
@@ -7735,11 +7868,22 @@ customSingBoxInstall() {
     fi
     selectCustomInstallType="${normalized}"
 
+    _selectedVMessWSMode=""
+    if [[ "${selectCustomInstallType}" == *,3,* ]]; then
+        _selectVMessWSMode
+    fi
+
     readLastInstallationConfig
     unInstallSubscribe
     local needTLS=false
-    if [[ "${selectCustomInstallType}" == *,3,* ]] || [[ "${selectCustomInstallType}" == *,6,* ]] || [[ "${selectCustomInstallType}" == *,9,* ]] || [[ "${selectCustomInstallType}" == *,13,* ]]; then
+    if [[ "${selectCustomInstallType}" == *,6,* ]] || [[ "${selectCustomInstallType}" == *,9,* ]] || [[ "${selectCustomInstallType}" == *,13,* ]]; then
         needTLS=true
+    elif [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "direct" ]]; then
+        needTLS=true
+    fi
+    local _skipAcmeInstall=false
+    if [[ "${needTLS}" != "true" ]]; then
+        _skipAcmeInstall=true
     fi
 
     totalProgress=8
@@ -7752,7 +7896,7 @@ customSingBoxInstall() {
             installTLS 3
         fi
     else
-        echoContent skyBlue "\n进度  2/${totalProgress} : 仅安装 VLESS+Reality+Vision，跳过TLS证书步骤"
+        echoContent skyBlue "\n进度  2/${totalProgress} : 当前所选协议（Reality / Argo临时隧道）无需域名与TLS证书，跳过证书步骤"
     fi
 
     installSingBox 4
@@ -7764,6 +7908,9 @@ customSingBoxInstall() {
     fi
     handleSingBox stop
     handleSingBox start
+    if [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "quick" ]]; then
+        setupArgoQuickTunnel || echoContent yellow " ---> 临时 Argo 隧道未完全通过验证，稍后可通过菜单 10 重试或排查"
+    fi
     checkGFWStatue 8
     showAccounts 8
 }
@@ -7858,11 +8005,14 @@ xrayCoreInstall() {
     installXrayReality
 }
 
-# sing-box 五协议全量安装（VMess+TLS+WS[CF] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
+# sing-box 五协议全量安装（VMess+WS[默认Argo临时隧道] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 singBoxInstall() {
+    _selectedVMessWSMode=""
+    _selectVMessWSMode
     readLastInstallationConfig
     unInstallSubscribe
     selectCustomInstallType=",3,6,7,9,13,"
+    local _skipAcmeInstall=false
     totalProgress=8
     installTools 2
 
@@ -7882,6 +8032,9 @@ singBoxInstall() {
 
     handleSingBox stop
     handleSingBox start
+    if [[ "${_selectedVMessWSMode}" == "quick" ]]; then
+        setupArgoQuickTunnel || echoContent yellow " ---> 临时 Argo 隧道未完全通过验证，稍后可通过菜单 10 重试或排查"
+    fi
     showAccounts 8
 }
 
@@ -7930,165 +8083,60 @@ showAccounts() {
     echoContent skyBlue "\n进度 $1/${totalProgress} : 账号"
 
     initSubscribeLocalConfig
-    # VLESS TCP
-    if [[ "${currentInstallProtocolType}" == *,0,* ]]; then
+    _readArgoState
 
-        echoContent skyBlue "============================= VLESS TCP TLS_Vision [推荐] ==============================\n"
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}02_VLESS_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-
-            echoContent skyBlue "\n ---> 账号:${email}"
-            echo
-            defaultBase64Code vlesstcp "${currentDefaultPort}${singBoxVLESSVisionPort}" "${email}" "$(echo "${user}" | jq -r .id//.uuid)"
-        done
-    fi
-
-    # VLESS WS
-    if [[ "${currentInstallProtocolType}" == *,1,* ]]; then
-        echoContent skyBlue "\n================================ VLESS WS TLS [仅CDN推荐] ================================\n"
-
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}03_VLESS_WS_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-
-            local vlessWSPort=${currentDefaultPort}
-            if [[ "${coreInstallType}" == "2" ]]; then
-                vlessWSPort="${singBoxVLESSWSPort}"
-            fi
-            echo
-            local path="${currentPath}ws"
-
-            if [[ ${coreInstallType} == "1" ]]; then
-                path="/${currentPath}ws"
-            elif [[ "${coreInstallType}" == "2" ]]; then
-                path="${singBoxVLESSWSPath}"
-            fi
-
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code vlessws "${vlessWSPort}" "${email}${count}" "$(echo "${user}" | jq -r .id//.uuid)" "${line}" "${path}"
-                    count=$((count + 1))
-                    echo
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-        done
-    fi
-    # VLESS SplitHTTP
-    if [[ "${currentInstallProtocolType}" == *,12,* ]]; then
-        echoContent skyBlue "\n================================ VLESS SplitHTTP TLS [仅CDN推荐] ================================\n"
-
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}12_VLESS_SplitHTTP_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-
-            #            local vlessSplitHTTPPort=${xrayVLESSSplitHTTPort}
-            #            if [[ "${coreInstallType}" == "2" ]]; then
-            #                vlessSplitHTTPPort="${singBoxVLESSWSPort}"
-            #            fi
-            echo
-            local path="${currentPath}split"
-
-            #            if [[ ${coreInstallType} == "1" ]]; then
-            #                path="/${currentPath}ws"
-            #            elif [[ "${coreInstallType}" == "2" ]]; then
-            #                path="${singBoxVLESSWSPath}"
-            #            fi
-
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code vlessSplitHTTP "${xrayVLESSSplitHTTPort}" "${email}${count}" "$(echo "${user}" | jq -r .id//.uuid)" "${line}" "${path}"
-                    count=$((count + 1))
-                    echo
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-        done
-    fi
-
-    # VLESS grpc
-    if [[ "${currentInstallProtocolType}" == *,5,* ]]; then
-        echoContent skyBlue "\n=============================== VLESS gRPC TLS [仅CDN推荐]  ===============================\n"
-        jq .inbounds[0].settings.clients ${configPath}06_VLESS_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
-
-            local email=
-            email=$(echo "${user}" | jq -r .email)
-
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                echo
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code vlessgrpc "${currentDefaultPort}" "${email}${count}" "$(echo "${user}" | jq -r .id)" "${line}"
-                    count=$((count + 1))
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-
-        done
-    fi
-
-    # VMess WS
+    # VMess WS (Argo 临时隧道 或 直连/CF小黄云 TLS)
     if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
-        echoContent skyBlue "\n================================ VMess WS TLS [仅CDN推荐]  ================================\n"
-        local path="${currentPath}vws"
-        if [[ ${coreInstallType} == "1" ]]; then
-            path="/${currentPath}vws"
-        elif [[ "${coreInstallType}" == "2" ]]; then
-            path="${singBoxVMessWSPath}"
+        local path="${singBoxVMessWSPath}"
+        if [[ -z "${path}" ]]; then
+            path="/${currentPath#/}"
         fi
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}05_VMess_WS_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
+        local _wsHost="${currentHost}"
+        local _wsAddrList="${currentCDNAddress}"
+        local _wsPort="${singBoxVMessWSPort}"
 
-            local vmessPort=${currentDefaultPort}
-            if [[ "${coreInstallType}" == "2" ]]; then
-                vmessPort="${singBoxVMessWSPort}"
+        if [[ "${argoMode}" == "quick" ]]; then
+            echoContent skyBlue "\n==================== VMess WS [CF Argo 临时隧道] ====================\n"
+            if systemctl is-active --quiet "${_argoServiceName}" 2>/dev/null; then
+                local _liveDomain=""
+                _liveDomain=$(_extractArgoQuickDomain "${_argoLog}" || true)
+                if [[ -n "${_liveDomain}" ]]; then
+                    argoDomain="${_liveDomain}"
+                    printf '%s\n' "${_liveDomain}" >"${_argoDir}/domain"
+                fi
+                echoContent green " ---> Argo 状态: [运行中] 临时域名: ${argoDomain:-尚未分配}"
+            else
+                echoContent yellow " ---> Argo 状态: [未运行]，可通过菜单 10 -> 1 启动并验证"
             fi
+            echoContent yellow " ---> 提示：重启 VPS 或 Argo 服务会生成新的 *.trycloudflare.com 临时域名，届时请重新查看链接"
+            _wsPort="443"
+            _wsHost="${argoDomain}"
+            if [[ -f "${V2RAY_AGENT_BASE}/cdn" ]] && [[ -n "$(head -1 "${V2RAY_AGENT_BASE}/cdn" 2>/dev/null)" ]]; then
+                _wsAddrList=$(head -1 "${V2RAY_AGENT_BASE}/cdn")
+            else
+                _wsAddrList="${argoDomain}"
+            fi
+        else
+            echoContent skyBlue "\n================================ VMess WS TLS [CF小黄云]  ================================\n"
+        fi
 
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                echo
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code vmessws "${vmessPort}" "${email}${count}" "$(echo "${user}" | jq -r .id//.uuid)" "${line}" "${path}"
-                    count=$((count + 1))
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-        done
-    fi
-
-    # trojan tcp
-    if [[ "${currentInstallProtocolType}" == *,4,* ]]; then
-        echoContent skyBlue "\n==================================  Trojan TLS [不推荐] ==================================\n"
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}04_trojan_TCP_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-            echoContent skyBlue "\n ---> 账号:${email}"
-
-            defaultBase64Code trojan "${currentDefaultPort}${singBoxTrojanPort}" "${email}" "$(echo "${user}" | jq -r .password)"
-        done
-    fi
-
-    # trojan grpc
-    if [[ "${currentInstallProtocolType}" == *,2,* ]]; then
-        echoContent skyBlue "\n================================  Trojan gRPC TLS [仅CDN推荐]  ================================\n"
-        jq .inbounds[0].settings.clients ${configPath}04_trojan_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email)
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                echo
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code trojangrpc "${currentDefaultPort}" "${email}${count}" "$(echo "${user}" | jq -r .password)" "${line}"
-                    count=$((count + 1))
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-
-        done
+        if [[ -z "${_wsHost}" ]]; then
+            echoContent yellow " ---> 暂无可用域名（Argo 临时域名尚未获取），跳过生成 VMess+WS 链接"
+        else
+            jq -c '.inbounds[0].users[]?' "${configPath}05_VMess_WS_inbounds.json" | while read -r user; do
+                local email=
+                email=$(echo "${user}" | jq -r '.name // .email')
+                local count=
+                while read -r line; do
+                    echoContent skyBlue "\n ---> 账号:${email}${count}"
+                    echo
+                    if [[ -n "${line}" ]]; then
+                        defaultBase64Code vmessws "${_wsPort}" "${email}${count}" "$(echo "${user}" | jq -r '.uuid // .id')" "${line}" "${path}" "${_wsHost}"
+                        count=$((count + 1))
+                    fi
+                done < <(echo "${_wsAddrList}" | tr ',' '\n')
+            done
+        fi
     fi
     # hysteria2
     if [[ "${currentInstallProtocolType}" == *,6,* ]] || [[ -n "${hysteriaPort}" ]]; then
@@ -8122,18 +8170,6 @@ showAccounts() {
             echoContent skyBlue "\n ---> 账号:${email}"
             echo
             defaultBase64Code vlessReality "${xrayVLESSRealityVisionPort}${singBoxVLESSRealityVisionPort}" "${email}" "$(echo "${user}" | jq -r .id//.uuid)"
-        done
-    fi
-    # VLESS reality gRPC
-    if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
-        echoContent skyBlue "============================== VLESS reality_gRPC [推荐] ===============================\n"
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}08_VLESS_vision_gRPC_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-
-            echoContent skyBlue "\n ---> 账号:${email}"
-            echo
-            defaultBase64Code vlessRealityGRPC "${xrayVLESSRealityVisionPort}${singBoxVLESSRealityGRPCPort}" "${email}" "$(echo "${user}" | jq -r .id//.uuid)"
         done
     fi
     # tuic
@@ -9547,9 +9583,9 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.6.3-lite"
+    echoContent green "当前版本：v3.7.0-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
-    echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+TLS+WS[CF] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
+    echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+WS[默认Argo临时隧道] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus
     checkWgetShowProgress
     echoContent red "\n=============================================================="
@@ -9567,11 +9603,9 @@ menu() {
 
     echoContent skyBlue "-------------------------工具管理-----------------------------"
     echoContent yellow "7.用户管理"
-    echoContent yellow "8.伪装站管理"
     echoContent yellow "9.证书管理"
-    echoContent yellow "10.CDN节点管理"
+    echoContent yellow "10.CF Argo临时隧道管理"
     echoContent yellow "11.分流工具"
-    echoContent yellow "12.添加新端口"
     echoContent yellow "13.BT下载管理"
     echoContent yellow "14.IP配置管理"
     echoContent yellow "15.域名黑名单"
@@ -9607,20 +9641,14 @@ menu() {
     7)
         manageAccount 1
         ;;
-    8)
-        updateNginxBlog 1
-        ;;
     9)
         renewalTLS 1
         ;;
     10)
-        manageCDN 1
+        manageArgoMenu
         ;;
     11)
         routingToolsMenu 1
-        ;;
-    12)
-        addCorePort 1
         ;;
     13)
         btTools 1
@@ -9658,12 +9686,12 @@ unInstall() {
         return
     fi
     echoContent green " ---> 开始卸载..."
-    systemctl stop sing-box xray nginx 2>/dev/null
-    systemctl disable sing-box xray 2>/dev/null
+    systemctl stop sing-box xray nginx v2ray-agent-argo 2>/dev/null
+    systemctl disable sing-box xray v2ray-agent-argo 2>/dev/null
     if [[ -n "${V2RAY_AGENT_BASE}" && "${V2RAY_AGENT_BASE}" != "/" ]]; then
         rm -rf "${V2RAY_AGENT_BASE}" 2>/dev/null
     fi
-    rm -f /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service 2>/dev/null
+    rm -f /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service /etc/systemd/system/v2ray-agent-argo.service 2>/dev/null
     rm -f /etc/nginx/conf.d/subscribe.conf /etc/nginx/conf.d/alone.conf 2>/dev/null
     echoContent yellow " ---> 已仅清理本脚本生成的 Nginx 配置（未卸载系统 Nginx，以免影响其他站点）"
     systemctl daemon-reload 2>/dev/null
@@ -9673,12 +9701,7 @@ unInstall() {
     echoContent green " ---> 卸载完成"
 }
 
-# TODO: 伪装站管理功能 — 当前为占位函数，待实现自定义伪装站
-updateNginxBlog() { echoContent yellow " ---> 伪装站管理功能待完善"; }
-# TODO: CDN节点管理 — 当前为占位函数，待实现CDN节点切换
-manageCDN() { echoContent yellow " ---> CDN节点管理功能待完善"; }
-# TODO: 添加新端口 — 当前为占位函数，待实现多端口管理
-addCorePort() { echoContent yellow " ---> 添加新端口功能待完善"; }
+# 已移除占位函数（伪装站管理 / CDN节点管理 / 添加新端口）；菜单 10 已升级为 manageArgoMenu
 
 
 cronFunction

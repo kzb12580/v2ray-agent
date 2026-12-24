@@ -7,14 +7,14 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.6.3-lite`）
+## 支持协议（`v3.7.0-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
-| **sing-box**（推荐） | `3. VMess+TLS+WS`（CF 可用）、`6. Hysteria2`、`7. VLESS+Reality+Vision`、`9. TUIC`、`13. AnyTLS` | 仅 `3 / 6 / 9 / 13` 需要 TLS 证书（`acme.sh --standalone` / DNS API 申请） | ❌ 不需要 |
+| **sing-box**（推荐） | `3. VMess+WS`（默认 **CF Argo 临时隧道**，可选直连/CF小黄云）、`6. Hysteria2`、`7. VLESS+Reality+Vision`、`9. TUIC`、`13. AnyTLS` | 仅 `6 / 9 / 13` 及直连模式 `3` 需要 TLS 证书；Argo 临时隧道无需域名/证书/固定隧道 | ❌ 不需要 |
 | **Xray-core** | `7. VLESS+Reality+Vision` | ❌ 不需要 | ❌ 不需要 |
 
-> `3. VMess+TLS+WS` 会优先自动分配 **Cloudflare 小黄云支持的 HTTPS/WSS 端口**（`2087 / 2053 / 2083 / 2096 / 8443 / 443`），开启 CF 代理时请将 SSL/TLS 模式设为 **Full** 或 **Full (strict)**。
+> `3. VMess+WS` 默认使用 **Cloudflare Argo 临时隧道（`*.trycloudflare.com`）**，不配置固定隧道、无需域名和证书，仅监听 `127.0.0.1` 随机端口并在菜单 `10.CF Argo临时隧道管理` 提供完整 6 步验证（二进制 ELF/SHA256、源站 WS 握手、systemd 服务、临时域名格式、DNS 解析、公网 HTTPS/1.1 WS 握手）。如需直连/小黄云模式，可在安装时选择模式 `2`（自动优先 `2087/2053/2083/2096/8443/443`）。
 > 已精简移除不常用、需要额外 Nginx/ALPN/伪装站配置或不稳定协议：`VLESS+TCP+TLS`、`VLESS+WS+TLS`、`Trojan+TLS`、`Trojan+gRPC`、`VLESS+gRPC`、`VLESS+Reality+gRPC`、`VLESS+Reality+XHTTP`、`Naive`、`VMess+HTTPUpgrade`。
 
 ## 快速开始
@@ -31,7 +31,16 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` ～ `v3.6.3-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.0-lite`）
+
+### `v3.7.0-lite` Argo 临时隧道（全链路验证）+ 全面清理与 CI
+- **WS + CF Argo 临时隧道（默认免固定隧道）**：
+  - 安装 `3. VMess+WS` 时默认启用 **CF Argo 临时隧道（Quick Tunnel）**，无需 Cloudflare 账号/固定隧道/域名/证书，仅在 `127.0.0.1` 随机端口监听明文 WS；单装协议 `3` 时自动跳过 `acme.sh` 与证书步骤。
+  - **6 步全流程验证**：① `cloudflared` 架构检测 + ELF 头 + GitHub API SHA256 + `--version` 原子安装校验；② 本地 `sing-box` JSON、进程、端口监听与 HTTP/1.1 WebSocket 握手（`101`）；③ `v2ray-agent-argo` systemd 服务（强制 `--protocol http2` 避开 UDP 7844 受限）启动状态校验；④ 30s 轮询并正则校验 `*.trycloudflare.com`（排除 `api.trycloudflare.com`）；⑤ 状态文件落盘回读校验；⑥ 公网 DNS 解析与 `https://` HTTP/1.1 WS 握手复检。
+  - 菜单 `10` 升级为 **`CF Argo临时隧道管理`**（启动/重启并验证、全面复检、查看临时域名与节点链接、查看日志、停止清理），`vmess://` / Clash Meta / sing-box 订阅自动绑定 `443` + `tls` + `Host` 头；卸载脚本同步清理 Argo 服务。
+- **`sing-box v1.14` 分流/黑名单彻底现代化**：移除已废弃的 `downloadSingBoxGeositeDB()`（`geosite.db`）和 `"type": "block"` outbound，屏蔽规则统一迁移为 `"action": "reject"`，规则集继续使用 SagerNet `.srs` 二进制格式；黑名单查看增加文件存在性保护。
+- **死代码与残留清理**：移除无调用者的 `updateRedirectNginxConf()`、`singBoxNginxConfig()`、主菜单占位项 `8.伪装站管理` / `12.添加新端口` 及对应 TODO 函数；清理 `readInstallType` / `readInstallProtocolType` / `readConfigHostPathUUID` / `showInstallStatus` / `initXrayClients` / `initSingBoxClients` / `addUser` / `removeUser` / `showAccounts` 中已精简协议（`0/1/2/4/5/8/12`）的死分支。
+- **英文旧脚本与 CI**：清理 `shell/install_en.sh` 全部 4 处 `--no-check-certificate` 与 6 处旧上游 Raw URL；新增 `.github/workflows/ci.yml` 自动执行 LF/BOM 校验、`bash -n` 语法检查与核心回归红线扫描。
 
 ### `v3.6.3-lite` 全量复审修复（`sing-box v1.14` / `Xray v26` 兼容性）
 - **重大修复（Xray v25/v26 Reality 密钥生成必崩）**：`initRealityKey()` 原先只匹配旧版 `Private key` / `Public key`，而 Xray v25/v26 输出为 `PrivateKey:` / `Password:`，会导致空密钥并**无限递归崩栈** → 现已同时兼容新旧两种标签并改为最多 3 次 `while` 循环。

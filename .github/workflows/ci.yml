@@ -1,0 +1,80 @@
+name: Script CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Check LF line endings and no UTF-8 BOM
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          failed = []
+          for path in sorted(Path(".").rglob("*.sh")):
+              raw = path.read_bytes()
+              if raw.startswith(b"\xef\xbb\xbf"):
+                  failed.append(f"{path}: contains UTF-8 BOM")
+              if b"\r" in raw:
+                  failed.append(f"{path}: contains CRLF/CR")
+          if failed:
+              print("\n".join(failed))
+              sys.exit(1)
+          print("LF/BOM check passed for all .sh files.")
+          PY
+
+      - name: Syntax check with bash -n
+        run: |
+          set -euo pipefail
+          for f in $(find . -name '*.sh' | sort); do
+            echo "Checking $f"
+            bash -n "$f"
+          done
+
+      - name: Regression guards
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          checks = [
+              ("install.sh", r"--no-check-certificate", "active/leftover --no-check-certificate"),
+              ("install.sh", r"\bcurl\b[^\n]*(?:\s-[a-zA-Z]*k[a-zA-Z]*(?=\s|$)|\s--insecure\b)", "insecure curl -k/--insecure"),
+              ("install.sh", r'"type"\s*:\s*"block"', "removed sing-box block outbound"),
+              ("install.sh", r'"domain_strategy"\s*:', "removed sing-box 1.14 outbound domain_strategy"),
+              ("install.sh", r"geosite\.db", "removed sing-box 1.12+ geosite.db"),
+              ("install.sh", r"curl\s+[^\n]*\|\s*(sh|bash)\b", "unverified curl | sh"),
+              ("shell/init_tls.sh", r"curl\s+[^\n]*\|\s*(sh|bash)\b", "unverified curl | sh"),
+              ("shell/install_en.sh", r"--no-check-certificate", "insecure --no-check-certificate"),
+              ("shell/install_en.sh", r"mack-a/v2ray-agent/master", "old upstream raw URL"),
+          ]
+          errors = []
+          for rel, pattern, desc in checks:
+              text = Path(rel).read_text(encoding="utf-8")
+              for idx, line in enumerate(text.splitlines(), 1):
+                  stripped = line.lstrip()
+                  if stripped.startswith("#"):
+                      continue
+                  if re.search(pattern, line):
+                      errors.append(f"{rel}:{idx}: {desc} -> {line.strip()}")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("All regression guards passed.")
+          PY
