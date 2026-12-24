@@ -7,7 +7,7 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.7.1-lite`）
+## 支持协议（`v3.7.2-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
@@ -31,7 +31,17 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.1-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.2-lite`）
+
+### `v3.7.2-lite` 真实用户 PTY 全流程模拟优化
+- **严重修复（`添加用户` 静默失效）**：原 `addUser()` 调用的 `customUUID` / `customUserEmail` 函数已不存在，导致提示“添加完成”但用户列表未变 → 已补全并增加 UUID 正则校验与随机生成回退。
+- **严重修复（`删除用户` 越界仍执行删除与重启）**：原 `removeUser()` 在输入非法/越界编号时仍继续 `jq del` 并重启核心 → 已改为严格校验 `1-N` 范围、至少保留 1 个用户、取消/异常直接退出不动配置。
+- **消除主菜单 `find: Broken pipe`**：将 `checkWgetShowProgress()`、`handleHysteria()`、`portHoppingMenu()` 中的 `find | grep` 全部替换为 `command -v`。
+- **交互与显示优化**：
+  - `showInstallStatus()` 区分 `VMess+WS[Argo临时]`、`VMess+WS[Argo已停]` 与 `VMess+WS[TLS]`；
+  - `customSingBoxInstall()` 进度编号改为连续无跳号（免证书模式 `1/6 ~ 6/6`）；
+  - `installTools()` 增加 `apt update` 提示避免用户误判卡死；`cleanUp()` 仅在对方核心已安装时停止，减少无关输出；
+  - `selectCoreInstall()` 同步文案 `VMess+WS[默认Argo临时隧道]`；`manageAccount()` 补充 `0.返回主菜单`。
 
 ### `v3.7.1-lite` 全新 Ubuntu 26.04.1 LTS 实机全量验证修复
 - **重大修复（Xray `v26.12.22` Reality 公钥解析失败）**：实测最新 `xray x25519` 输出格式已变为 `Password (PublicKey):`（而非 `Password:`），导致 `initRealityKey()` 解析为空并引发 `empty "privateKey"` → 已兼容 `Password (PublicKey):` 并实测通过 `xray run -test`。

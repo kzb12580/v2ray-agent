@@ -917,8 +917,14 @@ showInstallStatus() {
         fi
         if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             _readArgoState
+            local _wsTlsEnabled="false"
+            if [[ -f "${configPath}05_VMess_WS_inbounds.json" ]]; then
+                _wsTlsEnabled=$(jq -r '.inbounds[0].tls.enabled // false' "${configPath}05_VMess_WS_inbounds.json" 2>/dev/null || echo "false")
+            fi
             if [[ "${argoMode}" == "quick" ]]; then
                 echoContent yellow "VMess+WS[Argo临时] \c"
+            elif [[ "${_wsTlsEnabled}" != "true" ]]; then
+                echoContent yellow "VMess+WS[Argo已停] \c"
             else
                 echoContent yellow "VMess+WS[TLS] \c"
             fi
@@ -948,12 +954,16 @@ showInstallStatus() {
 # 清理旧残留
 cleanUp() {
     if [[ "$1" == "xrayDel" ]]; then
-        handleXray stop
-        rm -rf ${V2RAY_AGENT_BASE}/xray/*
+        if [[ -f "${V2RAY_AGENT_BASE}/xray/xray" || -f /etc/systemd/system/xray.service ]]; then
+            handleXray stop
+        fi
+        rm -rf "${V2RAY_AGENT_BASE}/xray/"*
     elif [[ "$1" == "singBoxDel" ]]; then
-        handleSingBox stop
-        rm -rf ${V2RAY_AGENT_BASE}/sing-box/conf/config.json >/dev/null 2>&1
-        rm -rf ${V2RAY_AGENT_BASE}/sing-box/conf/config/* >/dev/null 2>&1
+        if [[ -f "${V2RAY_AGENT_BASE}/sing-box/sing-box" || -f /etc/systemd/system/sing-box.service ]]; then
+            handleSingBox stop
+        fi
+        rm -rf "${V2RAY_AGENT_BASE}/sing-box/conf/config.json" >/dev/null 2>&1
+        rm -rf "${V2RAY_AGENT_BASE}/sing-box/conf/config/"* >/dev/null 2>&1
     fi
 }
 initVar "$1"
@@ -1028,6 +1038,7 @@ installTools() {
     echoContent green " ---> 检查、安装更新【新机器会很慢，如长时间无反应，请手动停止后重新执行】"
 
     if [[ "${release}" != "centos" ]]; then
+        echoContent yellow " ---> 正在更新软件源索引 (${upgrade})，请稍候..."
         ${upgrade} >${V2RAY_AGENT_BASE}/install.log 2>&1
     fi
 
@@ -2393,7 +2404,7 @@ installSingBox() {
 # 检查wget showProgress
 checkWgetShowProgress() {
     if [[ "${release}" != "alpine" ]]; then
-        if find /usr/bin /usr/sbin | grep -q "/wget" && wget --help | grep -q show-progress; then
+        if command -v wget >/dev/null 2>&1 && wget --help | grep -q show-progress; then
             wgetShowProgressStatus="--show-progress"
         fi
     fi
@@ -2779,7 +2790,7 @@ EOF
 # 操作Hysteria
 handleHysteria() {
     # shellcheck disable=SC2010
-    if find /bin /usr/bin | grep -q systemctl && ls /etc/systemd/system/ | grep -q hysteria.service; then
+    if command -v systemctl >/dev/null 2>&1 && [[ -f /etc/systemd/system/hysteria.service ]]; then
         if [[ -z $(pgrep -f "hysteria/hysteria") ]] && [[ "$1" == "start" ]]; then
             systemctl start hysteria.service
         elif [[ -n $(pgrep -f "hysteria/hysteria") ]] && [[ "$1" == "stop" ]]; then
@@ -3199,7 +3210,7 @@ deletePortHoppingRules() {
 portHoppingMenu() {
     local type=$1
     # 判断iptables是否存在
-    if ! find /usr/bin /usr/sbin | grep -q -w iptables; then
+    if ! command -v iptables >/dev/null 2>&1; then
         echoContent red " ---> 无法识别iptables工具，无法使用端口跳跃，退出安装"
         exit 0
     fi
@@ -5455,6 +5466,42 @@ EOF
     fi
 }
 
+# 生成或读取自定义 UUID（供 addUser 调用）
+customUUID() {
+    currentCustomUUID=""
+    local _inputUUID=""
+    while [[ -z "${currentCustomUUID}" ]]; do
+        read -r -e -p "请输入自定义UUID[回车随机生成]:" _inputUUID
+        if [[ -z "${_inputUUID}" ]]; then
+            if [[ -x "${V2RAY_AGENT_BASE}/sing-box/sing-box" ]]; then
+                currentCustomUUID=$("${V2RAY_AGENT_BASE}/sing-box/sing-box" generate uuid)
+            elif [[ -x "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
+                currentCustomUUID=$("${V2RAY_AGENT_BASE}/xray/xray" uuid)
+            else
+                currentCustomUUID=$(cat /proc/sys/kernel/random/uuid 2>/dev/null)
+            fi
+            echoContent green " ---> 随机UUID: ${currentCustomUUID}"
+        elif [[ "${_inputUUID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            currentCustomUUID="${_inputUUID}"
+        else
+            echoContent red " ---> UUID格式不合法，请重新输入（或直接回车随机生成）"
+        fi
+    done
+}
+
+# 生成或读取自定义用户名（供 addUser 调用）
+customUserEmail() {
+    currentCustomEmail=""
+    local _inputEmail=""
+    read -r -e -p "请输入自定义用户名[回车随机生成]:" _inputEmail
+    if [[ -n "${_inputEmail}" ]]; then
+        currentCustomEmail="${_inputEmail// /_}"
+    else
+        currentCustomEmail="${currentCustomUUID%%-*}-user"
+        echoContent green " ---> 随机用户名: ${currentCustomEmail}"
+    fi
+}
+
 # 添加用户
 addUser() {
     read -r -e -p "请输入要添加的用户数量:" userNum
@@ -5555,27 +5602,35 @@ addUser() {
 }
 # 移除用户
 removeUser() {
+    local _refFile="${configPath}${frontingType:-$frontingTypeReality}.json"
+    local _userCount=0
+    local delUserIndex=""
 
-    local uuid=
     if [[ "${coreInstallType}" == "1" ]]; then
-        jq -r -c '(.inbounds[0].settings.clients // .inbounds[1].settings.clients)[]?|.email' ${configPath}${frontingType:-$frontingTypeReality}.json | awk '{print NR""":"$0}'
-        read -r -e -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
-        if [[ $(jq -r '(.inbounds[0].settings.clients // .inbounds[1].settings.clients)?|length' ${configPath}${frontingType:-$frontingTypeReality}.json) -lt ${delUserIndex} ]]; then
-            echoContent red " ---> 选择错误"
-        else
-            delUserIndex=$((delUserIndex - 1))
-        fi
+        _userCount=$(jq -r '(.inbounds[0].settings.clients // .inbounds[1].settings.clients) | length' "${_refFile}" 2>/dev/null || echo 0)
+        jq -r -c '(.inbounds[0].settings.clients // .inbounds[1].settings.clients)[]? | .email' "${_refFile}" | awk '{print NR":"$0}'
     elif [[ "${coreInstallType}" == "2" ]]; then
-        jq -r -c .inbounds[0].users[].name//.inbounds[0].users[].username ${configPath}${frontingType:-$frontingTypeReality}.json | awk '{print NR""":"$0}'
-        read -r -e -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
-        if [[ $(jq -r '.inbounds[0].users|length' ${configPath}${frontingType:-$frontingTypeReality}.json) -lt ${delUserIndex} ]]; then
-            echoContent red " ---> 选择错误"
-        else
-            delUserIndex=$((delUserIndex - 1))
-        fi
+        _userCount=$(jq -r '.inbounds[0].users | length' "${_refFile}" 2>/dev/null || echo 0)
+        jq -r -c '.inbounds[0].users[]? | (.name // .username)' "${_refFile}" | awk '{print NR":"$0}'
     fi
 
-    if [[ -n "${delUserIndex}" ]]; then
+    if ! [[ "${_userCount}" =~ ^[0-9]+$ ]] || ((_userCount <= 1)); then
+        echoContent yellow " ---> 当前仅剩 ${_userCount} 个用户，至少需保留 1 个用户，取消删除"
+        return 0
+    fi
+
+    read -r -e -p "请选择要删除的用户编号[1-${_userCount}，回车取消]:" delUserIndex
+    if [[ -z "${delUserIndex}" ]]; then
+        echoContent yellow " ---> 已取消删除"
+        return 0
+    fi
+    if ! [[ "${delUserIndex}" =~ ^[0-9]+$ ]] || ((delUserIndex < 1 || delUserIndex > _userCount)); then
+        echoContent red " ---> 选择错误（请输入 1-${_userCount}），未做任何修改"
+        return 1
+    fi
+    delUserIndex=$((delUserIndex - 1))
+
+    if true; then
 
         if [[ "${currentInstallProtocolType}" == *,3,* ]]; then
             local vmessWSResult
@@ -7965,8 +8020,13 @@ customSingBoxInstall() {
         _skipAcmeInstall=true
     fi
 
-    totalProgress=8
-    installTools 1
+    local _step=1
+    if [[ "${needTLS}" == "true" ]]; then
+        totalProgress=8
+    else
+        totalProgress=6
+    fi
+    installTools "${_step}"
     if [[ "${needTLS}" == "true" ]]; then
         if [[ -n "${btDomain}" ]]; then
             echoContent skyBlue "\n进度  2/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
@@ -7974,24 +8034,32 @@ customSingBoxInstall() {
             initTLSNginxConfig 2
             installTLS 3
         fi
+        _step=4
     else
-        echoContent skyBlue "\n进度  2/${totalProgress} : 当前所选协议（Reality / Argo临时隧道）无需域名与TLS证书，跳过证书步骤"
+        _step=2
     fi
 
-    installSingBox 4
-    installSingBoxService 5
-    initSingBoxConfig custom 6
+    installSingBox "${_step}"
+    _step=$((_step + 1))
+    installSingBoxService "${_step}"
+    _step=$((_step + 1))
+    initSingBoxConfig custom "${_step}"
     cleanUp xrayDel
     if [[ "${needTLS}" == "true" ]]; then
-        installCronTLS 7
+        _step=$((_step + 1))
+        installCronTLS "${_step}"
     fi
-    handleSingBox stop
+    if systemctl is-active --quiet sing-box 2>/dev/null || pgrep -f "sing-box/sing-box" >/dev/null 2>&1; then
+        handleSingBox stop
+    fi
     handleSingBox start
     if [[ "${selectCustomInstallType}" == *,3,* && "${_selectedVMessWSMode}" == "quick" ]]; then
         setupArgoQuickTunnel || echoContent yellow " ---> 临时 Argo 隧道未完全通过验证，稍后可通过菜单 10 重试或排查"
     fi
-    checkGFWStatue 8
-    showAccounts 8
+    _step=$((_step + 1))
+    checkGFWStatue "${_step}"
+    _step=$((_step + 1))
+    showAccounts "${_step}"
 }
 
 # 一键无域名Xray-core Reality
@@ -8052,7 +8120,7 @@ selectCoreInstall() {
     echoContent skyBlue "\n功能 1/${totalProgress} : 选择核心安装"
     echoContent red "\n=============================================================="
     echoContent yellow "1.Xray-core（仅 VLESS+Reality+Vision）"
-    echoContent yellow "2.sing-box（推荐：VMess+TLS+WS[CF] / VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
+    echoContent yellow "2.sing-box（推荐：VMess+WS[默认Argo临时隧道] / VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
     echoContent red "=============================================================="
     read -r -e -p "请选择:" selectCoreType
     case ${selectCoreType} in
@@ -8297,6 +8365,7 @@ manageAccount() {
     echoContent yellow "3.管理其他订阅"
     echoContent yellow "4.添加用户"
     echoContent yellow "5.删除用户"
+    echoContent yellow "0.返回主菜单"
     echoContent red "=============================================================="
     read -r -e -p "请输入:" manageAccountStatus
     if [[ "${manageAccountStatus}" == "1" ]]; then
@@ -8309,6 +8378,8 @@ manageAccount() {
         addUser
     elif [[ "${manageAccountStatus}" == "5" ]]; then
         removeUser
+    elif [[ "${manageAccountStatus}" == "0" ]]; then
+        menu
     else
         echoContent red " ---> 选择错误"
     fi
@@ -9662,7 +9733,7 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.7.1-lite"
+    echoContent green "当前版本：v3.7.2-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
     echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+WS[默认Argo临时隧道] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus
