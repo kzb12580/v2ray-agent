@@ -1222,8 +1222,8 @@ installTools() {
         fi
     fi
 
-    # 精简四协议版（VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）均不依赖 Nginx
-    echoContent green " ---> 核心四协议无需依赖Nginx，跳过安装（如后续开启订阅服务将按需安装）"
+    # 精简五协议版（VMess+TLS+WS[CF] / VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）均不依赖 Nginx
+    echoContent green " ---> 核心五协议无需依赖Nginx，跳过安装（如后续开启订阅服务将按需安装）"
 
     #    if ! command -v semanage >/dev/null 2>&1 && [[ "${release}" == "centos" ]]; then
     #        if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" == "Enforcing" ]; then
@@ -2365,7 +2365,7 @@ handleNginx() {
         return 0
     fi
 
-    if [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ -z $(pgrep -x nginx 2>/dev/null) ]] && [[ "$1" == "start" ]]; then
+    if [[ "${selectCustomInstallType}" != *,3,* ]] && [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ -z $(pgrep -x nginx 2>/dev/null) ]] && [[ "$1" == "start" ]]; then
         if [[ "${release}" == "alpine" ]]; then
             rc-service nginx start 2>${V2RAY_AGENT_BASE}/nginx_error.log
         else
@@ -4050,6 +4050,44 @@ initSingBoxPort() {
     echo "${port}"
 }
 
+# 为 VMess+TLS+WS 自动选择 Cloudflare 小黄云支持的 HTTPS/WSS 端口（优先 2087）
+_initCFVMessWSPort() {
+    local existingPort=$1
+    if [[ -n "${existingPort}" && -n "${lastInstallationConfig}" ]]; then
+        _allocated_ports+=("${existingPort}")
+        echo "${existingPort}"
+        return
+    fi
+    local cfPorts=(2087 2053 2083 2096 8443 443)
+    local p used=false
+    for p in "${cfPorts[@]}"; do
+        used=false
+        local ap
+        for ap in "${_allocated_ports[@]}"; do
+            if [[ "${ap}" == "${p}" ]]; then
+                used=true
+                break
+            fi
+        done
+        if [[ "${used}" == "true" ]]; then
+            continue
+        fi
+        if command -v ss >/dev/null 2>&1 && ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${p}$"; then
+            continue
+        elif command -v netstat >/dev/null 2>&1 && netstat -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${p}$"; then
+            continue
+        fi
+        _allocated_ports+=("${p}")
+        allowPort "${p}"
+        echoContent green " ---> 分配 CF HTTPS 兼容端口: ${p}"
+        echo "${p}"
+        return
+    done
+    # 若 6 个 CF HTTPS 端口全被占用，回退随机端口并提示
+    echoContent yellow " ---> Cloudflare 默认 HTTPS 端口(2087/2053/2083/2096/8443/443)均已被占用，回退随机端口（需配合 CF Origin Rules 或直连）"
+    initSingBoxPort ""
+}
+
 # 初始化Xray 配置文件
 initXrayConfig() {
     echoContent skyBlue "\n进度 $2/${totalProgress} : 初始化Xray配置"
@@ -4370,9 +4408,55 @@ initSingBoxConfig() {
         echoContent yellow "\n ${customEmail}:${uuid}"
     fi
 
-    # 已精简移除 VLESS+TCP+TLS(0)、VLESS+WS(1)、VMess+WS(3)、Trojan+TLS(4)、VLESS+Reality+gRPC(8)、Naive(10)、VMess+HTTPUpgrade(11)
+    # 已精简移除 VLESS+TCP+TLS(0)、VLESS+WS(1)、Trojan+TLS(4)、VLESS+Reality+gRPC(8)、Naive(10)、VMess+HTTPUpgrade(11)
     if [[ -z "$3" ]]; then
-        rm -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json" >/dev/null 2>&1
+        rm -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json" \
+              "${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json" \
+              "${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json" \
+              "${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json" >/dev/null 2>&1
+    fi
+
+    # VMess+TLS+WS（原生 TLS + WebSocket，支持 Cloudflare 小黄云 HTTPS/WSS 隧道，无需 Nginx）
+    if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
+        echoContent yellow "\n================== 配置 VMess+TLS+WS (CF可用) ==================\n"
+        echoContent skyBlue "\n开始配置VMess+TLS+WS协议端口（自动优先 CF HTTPS 端口: 2087/2053/2083/2096/8443/443）"
+        echo
+        mapfile -t result < <(_initCFVMessWSPort "${singBoxVMessWSPort}")
+        echoContent green "\n ---> VMess+WS端口：${result[-1]}"
+        checkDNSIP "${domain}"
+        removeNginxDefaultConf
+        handleSingBox stop
+        randomPathFunction
+        local _wsPath="/${currentPath#/}"
+        checkPortOpen "${result[-1]}" "${domain}"
+        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
+{
+    "inbounds":[
+        {
+          "type": "vmess",
+          "listen":"::",
+          "listen_port":${result[-1]},
+          "tag":"VMessWS",
+          "users":$(initSingBoxClients 3),
+          "tls":{
+            "server_name": "${sslDomain}",
+            "enabled": true,
+            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
+            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
+          },
+          "transport": {
+            "type": "ws",
+            "path": "${_wsPath}",
+            "max_early_data": 2048,
+            "early_data_header_name": "Sec-WebSocket-Protocol"
+          }
+        }
+    ]
+}
+EOF
+        echoContent yellow " ---> 若开启 Cloudflare 小黄云代理，请将 CF SSL/TLS 设为 Full 或 Full (strict)"
+    elif [[ -z "$3" ]]; then
+        rm -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json" >/dev/null 2>&1
     fi
 
     # VLESS_Reality_Vision
@@ -7538,19 +7622,20 @@ _normalizeProtocolSelection() {
     return 0
 }
 
-# sing-box 个性化安装（精简四协议：Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
+# sing-box 个性化安装（精简五协议：VMess+TLS+WS[CF] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 customSingBoxInstall() {
     echoContent skyBlue "\n========================个性化安装============================"
+    echoContent yellow "3.VMess+TLS+WS（TCP/WSS，支持Cloudflare小黄云/优选IP，需域名与TLS证书）"
     echoContent yellow "6.Hysteria2（UDP/QUIC，需域名与TLS证书）"
     echoContent yellow "7.VLESS+Reality+Vision（TCP，无需域名与证书）"
     echoContent yellow "9.TUIC（UDP/QUIC，需域名与TLS证书）"
     echoContent yellow "13.AnyTLS（TCP，需域名与TLS证书）"
 
     local rawSelection=""
-    read -r -p "请选择[多选，英文逗号分隔，例如:6,7,9,13]:" rawSelection
+    read -r -p "请选择[多选，英文逗号分隔，例如:3,6,7,9,13]:" rawSelection
     echoContent skyBlue "--------------------------------------------------------------"
     local normalized=""
-    if ! normalized=$(_normalizeProtocolSelection "${rawSelection}" "6|7|9|13"); then
+    if ! normalized=$(_normalizeProtocolSelection "${rawSelection}" "3|6|7|9|13"); then
         echoContent red " ---> 输入不合法，请重新选择"
         customSingBoxInstall
         return
@@ -7560,7 +7645,7 @@ customSingBoxInstall() {
     readLastInstallationConfig
     unInstallSubscribe
     local needTLS=false
-    if [[ "${selectCustomInstallType}" == *,6,* ]] || [[ "${selectCustomInstallType}" == *,9,* ]] || [[ "${selectCustomInstallType}" == *,13,* ]]; then
+    if [[ "${selectCustomInstallType}" == *,3,* ]] || [[ "${selectCustomInstallType}" == *,6,* ]] || [[ "${selectCustomInstallType}" == *,9,* ]] || [[ "${selectCustomInstallType}" == *,13,* ]]; then
         needTLS=true
     fi
 
@@ -7648,7 +7733,7 @@ selectCoreInstall() {
     echoContent skyBlue "\n功能 1/${totalProgress} : 选择核心安装"
     echoContent red "\n=============================================================="
     echoContent yellow "1.Xray-core（仅 VLESS+Reality+Vision）"
-    echoContent yellow "2.sing-box（推荐：VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
+    echoContent yellow "2.sing-box（推荐：VMess+TLS+WS[CF] / VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
     echoContent red "=============================================================="
     read -r -p "请选择:" selectCoreType
     case ${selectCoreType} in
@@ -7680,11 +7765,11 @@ xrayCoreInstall() {
     installXrayReality
 }
 
-# sing-box 四协议全量安装（Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
+# sing-box 五协议全量安装（VMess+TLS+WS[CF] / Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 singBoxInstall() {
     readLastInstallationConfig
     unInstallSubscribe
-    selectCustomInstallType=",6,7,9,13,"
+    selectCustomInstallType=",3,6,7,9,13,"
     totalProgress=8
     installTools 2
 
@@ -8098,7 +8183,7 @@ installSubscribe() {
         echo
         local httpSubscribeStatus=
 
-        if [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
+        if [[ "${selectCustomInstallType}" != *,3,* ]] && [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
             httpSubscribeStatus=true
         fi
 
@@ -9325,9 +9410,9 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.6.0-lite"
+    echoContent green "当前版本：v3.6.1-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
-    echoContent green "描述：精简四协议版（VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
+    echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+TLS+WS[CF] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus
     checkWgetShowProgress
     echoContent red "\n=============================================================="

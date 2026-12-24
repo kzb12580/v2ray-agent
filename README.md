@@ -1,20 +1,21 @@
-# v2ray-agent (精简四协议版)
+# v2ray-agent (精简五协议版)
 
 > **基于 [mack-a/v2ray-agent](https://github.com/mack-a/v2ray-agent) 修改**
 > 原作者: [mack-a](https://github.com/mack-a) | 原项目遵循 AGPL-3.0 协议
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
-精简四协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 4 个主力协议。
+精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.6.0-lite`）
+## 支持协议（`v3.6.1-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
-| **sing-box**（推荐） | `6. Hysteria2`、`7. VLESS+Reality+Vision`、`9. TUIC`、`13. AnyTLS` | 仅 `6 / 9 / 13` 需要 TLS 证书（`acme.sh --standalone` / DNS API 申请） | ❌ 不需要 |
+| **sing-box**（推荐） | `3. VMess+TLS+WS`（CF 可用）、`6. Hysteria2`、`7. VLESS+Reality+Vision`、`9. TUIC`、`13. AnyTLS` | 仅 `3 / 6 / 9 / 13` 需要 TLS 证书（`acme.sh --standalone` / DNS API 申请） | ❌ 不需要 |
 | **Xray-core** | `7. VLESS+Reality+Vision` | ❌ 不需要 | ❌ 不需要 |
 
-> 已精简移除不常用、需要额外 Nginx/ALPN/伪装站配置或不稳定协议：`VLESS+TCP+TLS`、`VLESS+WS+TLS`、`VMess+WS+TLS`、`Trojan+TLS`、`Trojan+gRPC`、`VLESS+gRPC`、`VLESS+Reality+gRPC`、`VLESS+Reality+XHTTP`、`Naive`、`VMess+HTTPUpgrade`。
+> `3. VMess+TLS+WS` 会优先自动分配 **Cloudflare 小黄云支持的 HTTPS/WSS 端口**（`2087 / 2053 / 2083 / 2096 / 8443 / 443`），开启 CF 代理时请将 SSL/TLS 模式设为 **Full** 或 **Full (strict)**。
+> 已精简移除不常用、需要额外 Nginx/ALPN/伪装站配置或不稳定协议：`VLESS+TCP+TLS`、`VLESS+WS+TLS`、`Trojan+TLS`、`Trojan+gRPC`、`VLESS+gRPC`、`VLESS+Reality+gRPC`、`VLESS+Reality+XHTTP`、`Naive`、`VMess+HTTPUpgrade`。
 
 ## 快速开始
 
@@ -30,7 +31,7 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite`）
+## 本次审查与优化（`v3.6.0-lite` / `v3.6.1-lite`）
 
 ### 严重 Bug 修复
 - **行尾格式**：将全部 7 个 `.sh` 脚本由 Windows `CRLF` 转为标准 Unix `LF`，并新增 `.gitattributes` 防止以后再次损坏（原版在 Linux 上会直接报错 `/usr/bin/env: 'bash\r': No such file or directory`）。
