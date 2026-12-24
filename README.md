@@ -7,7 +7,7 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.7.0-lite`）
+## 支持协议（`v3.7.1-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
@@ -31,7 +31,14 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.0-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.7.1-lite`）
+
+### `v3.7.1-lite` 全新 Ubuntu 26.04.1 LTS 实机全量验证修复
+- **重大修复（Xray `v26.12.22` Reality 公钥解析失败）**：实测最新 `xray x25519` 输出格式已变为 `Password (PublicKey):`（而非 `Password:`），导致 `initRealityKey()` 解析为空并引发 `empty "privateKey"` → 已兼容 `Password (PublicKey):` 并实测通过 `xray run -test`。
+- **重大修复（Argo WS 探针 `HTTP 101000`）**：`curl -w '%{http_code}' ... || echo "000"` 在 WebSocket `101` 长连接达到 `--max-time` 超时（`rc=28`）后会把 `101` 与 `000` 拼成 `101000` 导致误判失败 → 改为 `|| true` 并在空值时回退 `000`（`ci.yml` 已加入防回归扫描）。
+- **重大修复（Argo 临时域名 DNS 负缓存）**：刚拿到 `*.trycloudflare.com` 就查询本机 DNS 会触发 `systemd-resolved` NXDOMAIN 负缓存 → Step 4 增加等待日志 `Registered tunnel connection`，Step 6 优先通过 `dig @1.1.1.1` 查询并在系统 DNS 未同步时使用 `curl --resolve` 直连验证。
+- **重大修复（`sing-box v1.14` `IPv4_out`/`IPv6_out` 缺 `dns.json` 启动崩溃）**：实测无 `dns.json` 时 `domain_resolver.server: "local"` 会直接报 `FATAL: domain resolver not found: local` → 新增 `_ensureSingBoxLocalDNS()` 自动补齐 `"tag": "local"`。
+- **健壮性修复**：`installXray()` 缺失 `unzip` 时自动回退 `python3 zipfile` 并校验解压后二进制存在；`initXrayConfig()` 增加可执行二进制检查；将 `_readArgoState()` 提前至 `readConfigHostPathUUID()` 之前消除启动报错；默认随机用户名后缀由旧协议名 `VLESS_TCP/TLS_Vision` 清理为 `user`。
 
 ### `v3.7.0-lite` Argo 临时隧道（全链路验证）+ 全面清理与 CI
 - **WS + CF Argo 临时隧道（默认免固定隧道）**：

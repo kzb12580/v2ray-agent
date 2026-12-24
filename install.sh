@@ -794,6 +794,33 @@ unInstallSingBox() {
     fi
 }
 
+# ==================== Cloudflare Argo 临时隧道（Quick Tunnel，无需固定隧道/域名/证书） ====================
+_argoDir="${V2RAY_AGENT_BASE}/argo"
+_argoBin="${_argoDir}/cloudflared"
+_argoLog="${_argoDir}/argo.log"
+_argoServiceName="v2ray-agent-argo"
+_argoServiceFile="/etc/systemd/system/${_argoServiceName}.service"
+
+# 读取当前 Argo 状态
+_readArgoState() {
+    argoMode=
+    argoPort=
+    argoDomain=
+    if [[ -f "${_argoDir}/mode" ]]; then
+        argoMode=$(head -1 "${_argoDir}/mode" 2>/dev/null | tr -d '[:space:]')
+    fi
+    if [[ -f "${_argoDir}/port" ]]; then
+        argoPort=$(head -1 "${_argoDir}/port" 2>/dev/null | tr -d '[:space:]')
+    fi
+    if [[ -f "${_argoDir}/domain" ]]; then
+        local _rawDomain
+        _rawDomain=$(head -1 "${_argoDir}/domain" 2>/dev/null | tr -d '[:space:]')
+        if [[ "${_rawDomain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] && [[ "${_rawDomain}" != "api.trycloudflare.com" ]]; then
+            argoDomain="${_rawDomain}"
+        fi
+    fi
+}
+
 # 检查文件目录以及path路径
 readConfigHostPathUUID() {
     currentPath=
@@ -2442,8 +2469,29 @@ installXray() {
                 echoContent yellow " ---> 跳过SHA256校验继续安装（存在安全风险）"
             fi
 
-            unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d ${V2RAY_AGENT_BASE}/xray >/dev/null
-            rm -rf "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+            if command -v unzip >/dev/null 2>&1; then
+                if ! unzip -o "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" -d "${V2RAY_AGENT_BASE}/xray" >/dev/null; then
+                    echoContent red " ---> Xray 解压失败"
+                    rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+                    return 1
+                fi
+            elif command -v python3 >/dev/null 2>&1; then
+                echoContent yellow " ---> 未检测到 unzip，使用 python3 zipfile 解压 Xray..."
+                if ! python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" "${V2RAY_AGENT_BASE}/xray"; then
+                    echoContent red " ---> Xray 解压失败"
+                    rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+                    return 1
+                fi
+            else
+                echoContent red " ---> 缺少 unzip（且无 python3），无法解压 Xray 安装包，请先安装 unzip"
+                rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+                return 1
+            fi
+            rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
+            if [[ ! -s "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
+                echoContent red " ---> 解压后未找到 ${V2RAY_AGENT_BASE}/xray/xray 二进制文件"
+                return 1
+            fi
 
             version=$(curl -s https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases?per_page=1 | jq -r '.[]|.tag_name')
             echoContent skyBlue "------------------------Version-------------------------------"
@@ -3366,6 +3414,33 @@ removeSingBoxRouteRule() {
     fi
 }
 
+# 确保 dns.json 包含 tag="local" 服务器（sing-box 1.14 domain_resolver 必需）
+_ensureSingBoxLocalDNS() {
+    local _dnsFile="${singBoxConfigPath}dns.json"
+    if [[ ! -f "${_dnsFile}" ]]; then
+        cat <<EOF >"${_dnsFile}"
+{
+  "dns": {
+    "servers": [
+      {
+        "tag": "local",
+        "type": "local"
+      }
+    ]
+  }
+}
+EOF
+        return 0
+    fi
+    if ! jq -e '.dns.servers[]? | select(.tag=="local")' "${_dnsFile}" >/dev/null 2>&1; then
+        local _tmpDns
+        _tmpDns=$(jq '.dns.servers = ([.dns.servers[]?] + [{"tag":"local","type":"local"}])' "${_dnsFile}")
+        if [[ -n "${_tmpDns}" ]]; then
+            printf '%s\n' "${_tmpDns}" >"${_dnsFile}"
+        fi
+    fi
+}
+
 # 添加sing-box出站
 addSingBoxOutbound() {
     local tag=$1
@@ -3375,6 +3450,7 @@ addSingBoxOutbound() {
         type=ipv6
     fi
     if [[ -n "${detour}" ]]; then
+        _ensureSingBoxLocalDNS
         cat <<EOF >"${singBoxConfigPath}${tag}.json"
 {
      "outbounds": [
@@ -3407,6 +3483,7 @@ EOF
         rm -f "${singBoxConfigPath}${tag}.json" >/dev/null 2>&1
         return 0
     else
+        _ensureSingBoxLocalDNS
         cat <<EOF >"${singBoxConfigPath}${tag}.json"
 {
      "outbounds": [
@@ -3818,33 +3895,6 @@ _initCFVMessWSPort() {
     echoContent yellow " ---> Cloudflare 默认 HTTPS 端口(2087/2053/2083/2096/8443/443)均已被占用，回退随机端口（需配合 CF Origin Rules 或直连）"
     initSingBoxPort ""
 }
-# ==================== Cloudflare Argo 临时隧道（Quick Tunnel，无需固定隧道/域名/证书） ====================
-_argoDir="${V2RAY_AGENT_BASE}/argo"
-_argoBin="${_argoDir}/cloudflared"
-_argoLog="${_argoDir}/argo.log"
-_argoServiceName="v2ray-agent-argo"
-_argoServiceFile="/etc/systemd/system/${_argoServiceName}.service"
-
-# 读取当前 Argo 状态
-_readArgoState() {
-    argoMode=
-    argoPort=
-    argoDomain=
-    if [[ -f "${_argoDir}/mode" ]]; then
-        argoMode=$(head -1 "${_argoDir}/mode" 2>/dev/null | tr -d '[:space:]')
-    fi
-    if [[ -f "${_argoDir}/port" ]]; then
-        argoPort=$(head -1 "${_argoDir}/port" 2>/dev/null | tr -d '[:space:]')
-    fi
-    if [[ -f "${_argoDir}/domain" ]]; then
-        local _rawDomain
-        _rawDomain=$(head -1 "${_argoDir}/domain" 2>/dev/null | tr -d '[:space:]')
-        if [[ "${_rawDomain}" =~ ^[a-zA-Z0-9-]+\.trycloudflare\.com$ ]] && [[ "${_rawDomain}" != "api.trycloudflare.com" ]]; then
-            argoDomain="${_rawDomain}"
-        fi
-    fi
-}
-
 # 选择 VMess+WS 接入模式（默认临时 Argo 隧道，无需配置固定隧道）
 _selectVMessWSMode() {
     echoContent skyBlue "\n请选择 VMess+WS 接入模式"
@@ -4042,14 +4092,15 @@ _verifyArgoOriginWS() {
         return 1
     fi
 
-    # 发送本地 HTTP/1.1 WebSocket 握手探针
-    local _code
-    _code=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+    # 发送本地 HTTP/1.1 WebSocket 握手探针（注意 WS 101 会保持连接直至 --max-time 超时，不可用 || echo "000" 否则会拼成 101000）
+    local _code=""
+    _code=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --max-time 3 \
         -H 'Connection: Upgrade' \
         -H 'Upgrade: websocket' \
         -H 'Sec-WebSocket-Version: 13' \
         -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
-        "http://127.0.0.1:${_wsPort}${_wsPath}" 2>/dev/null || echo "000")
+        "http://127.0.0.1:${_wsPort}${_wsPath}" 2>/dev/null || true)
+    [[ -z "${_code}" ]] && _code="000"
     case "${_code}" in
     101)
         echoContent green " ---> [源站验证通过] 127.0.0.1:${_wsPort}${_wsPath} WebSocket 握手成功 (HTTP 101)"
@@ -4081,11 +4132,16 @@ _verifyArgoPublicEndpoint() {
         return 1
     fi
 
-    # 1. DNS 解析（新分配的 trycloudflare 域名可能需要数秒生效）
-    local _dnsOK=false _i _resolved=""
-    for _i in 1 2 3 4 5; do
+    # 1. DNS 解析（优先直查 1.1.1.1 绕过 systemd-resolved 初始 NXDOMAIN 负缓存）
+    local _dnsOK=false _i _resolved="" _usedDirectDNS=false
+    for _i in 1 2 3 4 5 6; do
         if command -v dig >/dev/null 2>&1; then
-            _resolved=$(dig +short "${_domain}" A 2>/dev/null | head -1)
+            _resolved=$(dig @1.1.1.1 +time=3 +tries=1 +short "${_domain}" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+            if [[ -n "${_resolved}" ]]; then
+                _usedDirectDNS=true
+            else
+                _resolved=$(dig +short "${_domain}" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+            fi
         fi
         if [[ -z "${_resolved}" ]] && command -v getent >/dev/null 2>&1; then
             _resolved=$(getent hosts "${_domain}" 2>/dev/null | awk '{print $1}' | head -1)
@@ -4103,17 +4159,27 @@ _verifyArgoPublicEndpoint() {
         echoContent yellow " ---> [公网验证警告] DNS 暂未解析出 ${_domain}（新临时域名生效可能有延迟，稍后可用菜单 10 -> 2 复检）"
         return 1
     fi
-    echoContent green " ---> [DNS验证通过] ${_domain} -> ${_resolved}"
+    if [[ "${_usedDirectDNS}" == "true" ]]; then
+        echoContent green " ---> [DNS验证通过] ${_domain} -> ${_resolved} (via 1.1.1.1)"
+    else
+        echoContent green " ---> [DNS验证通过] ${_domain} -> ${_resolved}"
+    fi
 
-    # 2. 公网 HTTPS/1.1 WebSocket 握手验证
+    # 2. 公网 HTTPS/1.1 WebSocket 握手验证（本机 DNS 负缓存未过期时使用 --resolve 直连边缘 IP；防止超时拼接 101000）
     local _edgeCode="000"
-    for _i in 1 2 3; do
-        _edgeCode=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --connect-timeout 6 --max-time 12 \
+    local -a _resolveArg=()
+    if [[ "${_usedDirectDNS}" == "true" ]]; then
+        _resolveArg=(--resolve "${_domain}:443:${_resolved}")
+    fi
+    for _i in 1 2 3 4; do
+        _edgeCode=$(curl --http1.1 -sS -o /dev/null -w '%{http_code}' --connect-timeout 6 --max-time 5 \
+            "${_resolveArg[@]}" \
             -H 'Connection: Upgrade' \
             -H 'Upgrade: websocket' \
             -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
-            "https://${_domain}${_wsPath}" 2>/dev/null || echo "000")
+            "https://${_domain}${_wsPath}" 2>/dev/null || true)
+        [[ -z "${_edgeCode}" ]] && _edgeCode="000"
         if [[ "${_edgeCode}" == "101" ]]; then
             break
         fi
@@ -4219,6 +4285,15 @@ EOF
         return 1
     fi
     echoContent green " ---> [验证通过] 获取到临时域名: ${_domain}"
+    local _regWait=0
+    while ((_regWait < 15)); do
+        if grep -q "Registered tunnel connection" "${_argoLog}" 2>/dev/null; then
+            echoContent green " ---> [验证通过] 已建立到 Cloudflare 边缘的隧道连接 (${_regWait}s)"
+            break
+        fi
+        sleep 1
+        _regWait=$((_regWait + 1))
+    done
 
     # 步骤 5：落盘状态并再次校验
     echoContent skyBlue "\n[步骤 5/6] 保存并校验隧道状态文件"
@@ -4376,6 +4451,10 @@ manageArgoMenu() {
 initXrayConfig() {
     echoContent skyBlue "\n进度 $2/${totalProgress} : 初始化Xray配置"
     echo
+    if [[ ! -x "${V2RAY_AGENT_BASE}/xray/xray" ]]; then
+        echoContent red " ---> 未找到可执行 Xray 二进制文件 (${V2RAY_AGENT_BASE}/xray/xray)，请先成功安装 Xray-core"
+        return 1
+    fi
     local uuid=
     local addClientsStatus=
     if [[ -n "${currentUUID}" && -z "${lastInstallationConfig}" ]]; then
@@ -4401,7 +4480,7 @@ initXrayConfig() {
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
         read -r -e -p '用户名:' customEmail
         if [[ -z ${customEmail} ]]; then
-            customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-VLESS_TCP/TLS_Vision"
+            customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-user"
         fi
     fi
 
@@ -4677,7 +4756,7 @@ initSingBoxConfig() {
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
         read -r -e -p '用户名:' customEmail
         if [[ -z ${customEmail} ]]; then
-            customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-VLESS_TCP/TLS_Vision"
+            customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-user"
         fi
     fi
 
@@ -9144,9 +9223,9 @@ initRealityKey() {
                 else
                     realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519)
                 fi
-                # 兼容 Xray v25/v26 (PrivateKey:/Password:) 与旧版 (Private key:/Public key:)
+                # 兼容 Xray v26 (PrivateKey:/Password (PublicKey):)、v25 (Password:) 与旧版 (Private key:/Public key:)
                 realityPrivateKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(PrivateKey|Private key):/{print $2; exit}' | tr -d '[:space:]')
-                realityPublicKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(Password|PublicKey|Public key):/{print $2; exit}' | tr -d '[:space:]')
+                realityPublicKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(Password \(PublicKey\)|Password|PublicKey|Public key):/{print $2; exit}' | tr -d '[:space:]')
                 if [[ -z "${realityPrivateKey}" || -z "${realityPublicKey}" ]]; then
                     echoContent red "输入的Private Key不合法或解析失败（第 ${_rkAttempt}/3 次）"
                     realityPrivateKey=""
@@ -9583,7 +9662,7 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.7.0-lite"
+    echoContent green "当前版本：v3.7.1-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
     echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+WS[默认Argo临时隧道] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus

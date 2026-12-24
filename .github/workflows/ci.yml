@@ -59,6 +59,7 @@ jobs:
               ("install.sh", r'"type"\s*:\s*"block"', "removed sing-box block outbound"),
               ("install.sh", r'"domain_strategy"\s*:', "removed sing-box 1.14 outbound domain_strategy"),
               ("install.sh", r"geosite\.db", "removed sing-box 1.12+ geosite.db"),
+              ("install.sh", r"http_code.*\|\|\s*echo\s+\"000\"", "curl http_code concatenation bug (101000)"),
               ("install.sh", r"curl\s+[^\n]*\|\s*(sh|bash)\b", "unverified curl | sh"),
               ("shell/init_tls.sh", r"curl\s+[^\n]*\|\s*(sh|bash)\b", "unverified curl | sh"),
               ("shell/install_en.sh", r"--no-check-certificate", "insecure --no-check-certificate"),
