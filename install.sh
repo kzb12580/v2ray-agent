@@ -1222,29 +1222,8 @@ installTools() {
         fi
     fi
 
-    # 检测nginx版本，并提供是否卸载的选项
-    if echo "${selectCustomInstallType}" | grep -qwE ",7,|,8,|,7,8,|,12,|,7,12,"; then
-        echoContent green " ---> 检测到无需依赖Nginx的服务，跳过安装"
-    else
-        if ! nginx >/dev/null 2>&1; then
-            echoContent green " ---> 安装nginx"
-            installNginxTools
-        else
-            nginxVersion=$(nginx -v 2>&1)
-            nginxVersion=$(echo "${nginxVersion}" | awk -F "[n][g][i][n][x][/]" '{print $2}' | awk -F "[.]" '{print $2}')
-            if [[ ${nginxVersion} -lt 14 ]]; then
-                read -r -p "读取到当前的Nginx版本不支持gRPC，会导致安装失败，是否卸载Nginx后重新安装 ？[y/n]:" unInstallNginxStatus
-                if [[ "${unInstallNginxStatus}" == "y" ]]; then
-                    ${removeType} nginx >/dev/null 2>&1
-                    echoContent yellow " ---> nginx卸载完成"
-                    echoContent green " ---> 安装nginx"
-                    installNginxTools >/dev/null 2>&1
-                else
-                    exit 0
-                fi
-            fi
-        fi
-    fi
+    # 精简四协议版（VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）均不依赖 Nginx
+    echoContent green " ---> 核心四协议无需依赖Nginx，跳过安装（如后续开启订阅服务将按需安装）"
 
     #    if ! command -v semanage >/dev/null 2>&1 && [[ "${release}" == "centos" ]]; then
     #        if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" == "Enforcing" ]; then
@@ -1265,8 +1244,8 @@ installTools() {
     #        fi
     #    fi
 
-    if [[ "${selectCustomInstallType}" == "7" ]]; then
-        echoContent green " ---> 检测到无需依赖证书的服务，跳过安装"
+    if [[ "${selectCustomInstallType}" == ",7," ]] || [[ "${selectCustomInstallType}" == "7" ]]; then
+        echoContent green " ---> 检测到仅安装Reality（无需TLS证书），跳过安装acme.sh"
     else
         if [[ ! -d "$HOME/.acme.sh" ]] || [[ -d "$HOME/.acme.sh" && -z $(find "$HOME/.acme.sh/acme.sh") ]]; then
             echoContent green " ---> 安装acme.sh"
@@ -1501,7 +1480,7 @@ EOF
 # 初始化Nginx申请证书配置
 initTLSNginxConfig() {
     handleNginx stop
-    echoContent skyBlue "\n进度  $1/${totalProgress} : 初始化Nginx申请证书配置"
+    echoContent skyBlue "\n进度  $1/${totalProgress} : 配置TLS证书域名（standalone/DNS模式，无需Nginx）"
     if [[ -n "${currentHost}" && -z "${lastInstallationConfig}" ]]; then
         echo
         read -r -p "读取到上次安装记录，是否使用上次安装时的域名 ？[y/n]:" historyDomainStatus
@@ -1846,8 +1825,8 @@ checkDomainResolution() {
 # WARP 自动处理
 warpAutoHandle() {
     local wgcfv4 wgcfv6
-    wgcfv4=$(curl -s4m6 https://www.cloudflare.com/cdn-cgi/trace -k 2>/dev/null | grep warp | cut -d= -f2)
-    wgcfv6=$(curl -s6m6 https://www.cloudflare.com/cdn-cgi/trace -k 2>/dev/null | grep warp | cut -d= -f2)
+    wgcfv4=$(curl -s4m6 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep warp | cut -d= -f2)
+    wgcfv6=$(curl -s6m6 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep warp | cut -d= -f2)
     if [[ "${wgcfv4}" =~ on|plus ]] || [[ "${wgcfv6}" =~ on|plus ]]; then
         echoContent yellow " ---> 检测到WARP已开启，临时关闭以申请证书"
         systemctl stop wg-quick@wgcf >/dev/null 2>&1
@@ -2329,32 +2308,29 @@ nginxBlog() {
         fi
 
         if [[ "${nginxBlogInstallStatus}" == "y" ]]; then
-            rm -rf "${nginxStaticPath}*"
-            #  randomNum=$((RANDOM % 6 + 1))
-            randomNum=$(randomNum 1 9)
+            mkdir -p "${nginxStaticPath}"
+            rm -rf "${nginxStaticPath}"*
             if [[ "${release}" == "alpine" ]]; then
-                wget -q -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html${randomNum}.zip"
+                wget -q -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html9.zip"
             else
-                wget -q "${wgetShowProgressStatus}" -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html${randomNum}.zip"
+                wget -q "${wgetShowProgressStatus}" -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html9.zip"
             fi
 
-            unzip -o "${nginxStaticPath}html${randomNum}.zip" -d "${nginxStaticPath}" >/dev/null
-            rm -f "${nginxStaticPath}html${randomNum}.zip*"
+            unzip -o "${nginxStaticPath}html9.zip" -d "${nginxStaticPath}" >/dev/null
+            rm -f "${nginxStaticPath}html9.zip"
             echoContent green " ---> 添加伪装站点成功"
         fi
     else
-        randomNum=$(randomNum 1 9)
-        #        randomNum=$((RANDOM % 6 + 1))
-        rm -rf "${nginxStaticPath}*"
-
+        mkdir -p "${nginxStaticPath}"
+        rm -rf "${nginxStaticPath}"*
         if [[ "${release}" == "alpine" ]]; then
-            wget -q -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html${randomNum}.zip"
+            wget -q -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html9.zip"
         else
-            wget -q "${wgetShowProgressStatus}" -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html${randomNum}.zip"
+            wget -q "${wgetShowProgressStatus}" -P "${nginxStaticPath}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/fodder/blog/unable/html9.zip"
         fi
 
-        unzip -o "${nginxStaticPath}html${randomNum}.zip" -d "${nginxStaticPath}" >/dev/null
-        rm -f "${nginxStaticPath}html${randomNum}.zip*"
+        unzip -o "${nginxStaticPath}html9.zip" -d "${nginxStaticPath}" >/dev/null
+        rm -f "${nginxStaticPath}html9.zip"
         echoContent green " ---> 添加伪装站点成功"
     fi
 
@@ -2385,8 +2361,11 @@ updateSELinuxHTTPPortT() {
 
 # 操作Nginx
 handleNginx() {
+    if ! command -v nginx >/dev/null 2>&1; then
+        return 0
+    fi
 
-    if ! echo "${selectCustomInstallType}" | grep -qwE ",7,|,8,|,7,8," && [[ -z $(pgrep -f "nginx") ]] && [[ "$1" == "start" ]]; then
+    if [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ -z $(pgrep -x nginx 2>/dev/null) ]] && [[ "$1" == "start" ]]; then
         if [[ "${release}" == "alpine" ]]; then
             rc-service nginx start 2>${V2RAY_AGENT_BASE}/nginx_error.log
         else
@@ -2555,9 +2534,10 @@ installSingBox() {
                 installSingBox "$1" "$((_singBoxRetryDepth + 1))"
             fi
         else
-            # SHA256完整性校验
+            # SHA256完整性校验（SagerNet/sing-box 无 .dgst 文件，改从 GitHub Release API asset.digest 获取）
             echoContent skyBlue " ---> 校验sing-box完整性..."
-            expectedSha256=$(curl -sL "https://github.com/SagerNet/sing-box/releases/download/${version}/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz.dgst" 2>/dev/null | grep "SHA256" | awk '{print $NF}')
+            local sbAssetName="sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
+            expectedSha256=$(curl -sL "https://api.github.com/repos/SagerNet/sing-box/releases/tags/${version}" 2>/dev/null | jq -r --arg name "${sbAssetName}" '.assets[]? | select(.name == $name) | .digest // empty' | sed 's/^sha256://')
             if [[ -n "${expectedSha256}" ]]; then
                 actualSha256=$(sha256sum "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz" | awk '{print $1}')
                 if [[ "${expectedSha256}" != "${actualSha256}" ]]; then
@@ -2653,9 +2633,13 @@ installXray() {
                 installXray "$1" "" "$((_xrayRetryDepth + 1))"
             fi
         else
-            # SHA256完整性校验
+            # SHA256完整性校验（优先读取 GitHub Release API asset.digest，回退匹配 .dgst 中的 SHA2-256=）
             echoContent skyBlue " ---> 校验Xray-core完整性..."
-            expectedSha256=$(curl -sL "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrayCoreCPUVendor}.zip.dgst" 2>/dev/null | grep "SHA-256" | awk '{print $NF}')
+            local xrAssetName="${xrayCoreCPUVendor}.zip"
+            expectedSha256=$(curl -sL "https://api.github.com/repos/XTLS/Xray-core/releases/tags/${version}" 2>/dev/null | jq -r --arg name "${xrAssetName}" '.assets[]? | select(.name == $name) | .digest // empty' | sed 's/^sha256://')
+            if [[ -z "${expectedSha256}" ]]; then
+                expectedSha256=$(curl -sL "https://github.com/XTLS/Xray-core/releases/download/${version}/${xrAssetName}.dgst" 2>/dev/null | grep -E "^SHA2?-256=" | awk '{print $NF}')
+            fi
             if [[ -n "${expectedSha256}" ]]; then
                 actualSha256=$(sha256sum "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip" | awk '{print $1}')
                 if [[ "${expectedSha256}" != "${actualSha256}" ]]; then
@@ -4176,215 +4160,9 @@ EOF
     # 回落nginx
     local fallbacksList='{"dest":31300,"xver":1},{"alpn":"h2","dest":31302,"xver":1}'
 
-    # trojan
-    if echo "${selectCustomInstallType}" | grep -q ",4," || [[ "$1" == "all" ]]; then
-        fallbacksList='{"dest":31296,"xver":1},{"alpn":"h2","dest":31302,"xver":1}'
-        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json
-{
-"inbounds":[
-	{
-	  "port": 31296,
-	  "listen": "127.0.0.1",
-	  "protocol": "trojan",
-	  "tag":"trojanTCP",
-	  "settings": {
-		"clients": $(initXrayClients 4),
-		"fallbacks":[
-			{
-			    "dest":"31300",
-			    "xver":1
-			}
-		]
-	  },
-	  "streamSettings": {
-		"network": "tcp",
-		"security": "none",
-		"tcpSettings": {
-			"acceptProxyProtocol": true
-		}
-	  }
-	}
-	]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json >/dev/null 2>&1
-    fi
-
-    # VLESS_WS_TLS
-    if echo "${selectCustomInstallType}" | grep -q ",1," || [[ "$1" == "all" ]]; then
-        fallbacksList=${fallbacksList}',{"path":"/'${customPath}'ws","dest":31297,"xver":1}'
-        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json
-{
-"inbounds":[
-    {
-	  "port": 31297,
-	  "listen": "127.0.0.1",
-	  "protocol": "vless",
-	  "tag":"VLESSWS",
-	  "settings": {
-		"clients": $(initXrayClients 1),
-		"decryption": "none"
-	  },
-	  "streamSettings": {
-		"network": "ws",
-		"security": "none",
-		"wsSettings": {
-		  "acceptProxyProtocol": true,
-		  "path": "/${customPath}ws"
-		}
-	  }
-	}
-]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json >/dev/null 2>&1
-    fi
-    # VLESS_Reality_XHTTP_TLS
-    if echo "${selectCustomInstallType}" | grep -q ",12," || [[ "$1" == "all" ]]; then
-        initXrayXHTTPort
-        initRealityClientServersName
-        initRealityKey
-        initRealityMldsa65
-        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json
-{
-"inbounds":[
-    {
-	  "port": ${xHTTPort},
-	  "listen": "0.0.0.0",
-	  "protocol": "vless",
-	  "tag":"VLESSRealityXHTTP",
-	  "settings": {
-		"clients": $(initXrayClients 12),
-		"decryption": "none"
-	  },
-	  "streamSettings": {
-		"network": "xhttp",
-		"security": "reality",
-		"realitySettings": {
-            "show": false,
-            "target": "${realityServerName}:${realityDomainPort}",
-            "xver": 0,
-            "serverNames": [
-                "${realityServerName}"
-            ],
-            "privateKey": "${realityPrivateKey}",
-            "publicKey": "${realityPublicKey}",
-            "maxTimeDiff": 70000,
-            "shortIds": [
-                "",
-                "${realityShortId}"
-            ]
-        },
-        "xhttpSettings": {
-            "host": "${realityServerName}",
-            "path": "/${customPath}xHTTP",
-            "mode": "auto"
-        }
-	  }
-	}
-]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json >/dev/null 2>&1
-    fi
-    if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
-        fallbacksList=${fallbacksList}',{"path":"/'${customPath}'vws","dest":31299,"xver":1}'
-        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json
-{
-    "inbounds":[
-        {
-          "listen": "127.0.0.1",
-          "port": 31299,
-          "protocol": "vmess",
-          "tag":"VMessWS",
-          "settings": {
-            "clients": $(initXrayClients 3)
-          },
-          "streamSettings": {
-            "network": "ws",
-            "security": "none",
-            "wsSettings": {
-              "acceptProxyProtocol": true,
-              "path": "/${customPath}vws"
-            }
-          }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json >/dev/null 2>&1
-    fi
-    # VLESS_gRPC
-    #    if echo "${selectCustomInstallType}" | grep -q ",5," || [[ "$1" == "all" ]]; then
-    #        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json
-    #{
-    #    "inbounds":[
-    #        {
-    #            "port": 31301,
-    #            "listen": "127.0.0.1",
-    #            "protocol": "vless",
-    #            "tag":"VLESSGRPC",
-    #            "settings": {
-    #                "clients": $(initXrayClients 5),
-    #                "decryption": "none"
-    #            },
-    #            "streamSettings": {
-    #                "network": "grpc",
-    #                "grpcSettings": {
-    #                    "serviceName": "${customPath}grpc"
-    #                }
-    #            }
-    #        }
-    #    ]
-    #}
-    #EOF
-    #    elif [[ -z "$3" ]]; then
-    #        rm ${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json >/dev/null 2>&1
-    #    fi
-
-    # VLESS Vision
-    if echo "${selectCustomInstallType}" | grep -q ",0," || [[ "$1" == "all" ]]; then
-
-        cat <<EOF >${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json
-{
-    "inbounds":[
-        {
-          "port": ${port},
-          "protocol": "vless",
-          "tag":"VLESSTCP",
-          "settings": {
-            "clients":$(initXrayClients 0),
-            "decryption": "none",
-            "fallbacks": [
-                ${fallbacksList}
-            ]
-          },
-          "add": "${add}",
-          "streamSettings": {
-            "network": "tcp",
-            "security": "tls",
-            "tlsSettings": {
-              "rejectUnknownSni": true,
-              "minVersion": "1.2",
-              "certificates": [
-                {
-                  "certificateFile": "${V2RAY_AGENT_BASE}/tls/${domain}.crt",
-                  "keyFile": "${V2RAY_AGENT_BASE}/tls/${domain}.key",
-                  "ocspStapling": 3600
-                }
-              ]
-            }
-          }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
+    # 已精简移除 Trojan+TLS(4)、VLESS+WS(1)、VLESS+XHTTP(12)、VMess+WS(3)、VLESS+gRPC(5)、VLESS+TCP+TLS(0)
+    if [[ -z "$3" ]]; then
+        rm -f "${V2RAY_AGENT_BASE}/xray/conf/02_VLESS_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/03_VLESS_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/04_trojan_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/05_VMess_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/06_VLESS_gRPC_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_vision_gRPC_inbounds.json"               "${V2RAY_AGENT_BASE}/xray/conf/12_VLESS_XHTTP_inbounds.json" >/dev/null 2>&1
     fi
 
     # VLESS_TCP/reality
@@ -4506,8 +4284,8 @@ EOF
         #EOF
 
     elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
-        rm ${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
+        rm -f ${V2RAY_AGENT_BASE}/xray/conf/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
+        rm -f ${V2RAY_AGENT_BASE}/xray/conf/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
     fi
     installSniffing
     if [[ -z "$3" ]]; then
@@ -4592,122 +4370,9 @@ initSingBoxConfig() {
         echoContent yellow "\n ${customEmail}:${uuid}"
     fi
 
-    # VLESS Vision
-    if echo "${selectCustomInstallType}" | grep -q ",0," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n===================== 配置VLESS+Vision =====================\n"
-        echoContent skyBlue "\n开始配置VLESS+Vision协议端口"
-        echo
-        mapfile -t result < <(initSingBoxPort "${singBoxVLESSVisionPort}")
-        echoContent green "\n ---> VLESS_Vision端口：${result[-1]}"
-
-        checkDNSIP "${domain}"
-        removeNginxDefaultConf
-        handleSingBox stop
-
-        checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json
-{
-    "inbounds":[
-        {
-          "type": "vless",
-          "listen":"::",
-          "listen_port":${result[-1]},
-          "tag":"VLESSTCP",
-          "users":$(initSingBoxClients 0),
-          "tls":{
-            "server_name": "${sslDomain}",
-            "enabled": true,
-            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
-          }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json >/dev/null 2>&1
-    fi
-
-    if echo "${selectCustomInstallType}" | grep -q ",1," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n===================== 配置VLESS+WS =====================\n"
-        echoContent skyBlue "\n开始配置VLESS+WS协议端口"
-        echo
-        mapfile -t result < <(initSingBoxPort "${singBoxVLESSWSPort}")
-        echoContent green "\n ---> VLESS_WS端口：${result[-1]}"
-
-        checkDNSIP "${domain}"
-        removeNginxDefaultConf
-        handleSingBox stop
-        randomPathFunction
-        checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json
-{
-    "inbounds":[
-        {
-          "type": "vless",
-          "listen":"::",
-          "listen_port":${result[-1]},
-          "tag":"VLESSWS",
-          "users":$(initSingBoxClients 1),
-          "tls":{
-            "server_name": "${sslDomain}",
-            "enabled": true,
-            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
-          },
-          "transport": {
-            "type": "ws",
-            "path": "/${currentPath}ws",
-            "max_early_data": 2048,
-            "early_data_header_name": "Sec-WebSocket-Protocol"
-          }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json >/dev/null 2>&1
-    fi
-
-    if echo "${selectCustomInstallType}" | grep -q ",3," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n===================== 配置VMess+ws =====================\n"
-        echoContent skyBlue "\n开始配置VMess+ws协议端口"
-        echo
-        mapfile -t result < <(initSingBoxPort "${singBoxVMessWSPort}")
-        echoContent green "\n ---> VMess_ws端口：${result[-1]}"
-
-        checkDNSIP "${domain}"
-        removeNginxDefaultConf
-        handleSingBox stop
-        randomPathFunction
-        checkPortOpen "${result[-1]}" "${domain}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json
-{
-    "inbounds":[
-        {
-          "type": "vmess",
-          "listen":"::",
-          "listen_port":${result[-1]},
-          "tag":"VMessWS",
-          "users":$(initSingBoxClients 3),
-          "tls":{
-            "server_name": "${sslDomain}",
-            "enabled": true,
-            "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-            "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
-          },
-          "transport": {
-            "type": "ws",
-            "path": "/${currentPath}",
-            "max_early_data": 2048,
-            "early_data_header_name": "Sec-WebSocket-Protocol"
-          }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json >/dev/null 2>&1
+    # 已精简移除 VLESS+TCP+TLS(0)、VLESS+WS(1)、VMess+WS(3)、Trojan+TLS(4)、VLESS+Reality+gRPC(8)、Naive(10)、VMess+HTTPUpgrade(11)
+    if [[ -z "$3" ]]; then
+        rm -f "${V2RAY_AGENT_BASE}/sing-box/conf/config/02_VLESS_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/03_VLESS_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/05_VMess_WS_inbounds.json"               "${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json" >/dev/null 2>&1
     fi
 
     # VLESS_Reality_Vision
@@ -4749,52 +4414,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
-    fi
-
-    if echo "${selectCustomInstallType}" | grep -q ",8," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n================== 配置VLESS+Reality+gRPC ==================\n"
-        initRealityClientServersName
-        initRealityKey
-        echoContent skyBlue "\n开始配置VLESS+Reality+gRPC协议端口"
-        echo
-        mapfile -t result < <(initSingBoxPort "${singBoxVLESSRealityGRPCPort}")
-        echoContent green "\n ---> VLESS_Reality_gPRC端口：${result[-1]}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json
-{
-  "inbounds": [
-    {
-      "type": "vless",
-      "listen":"::",
-      "listen_port":${result[-1]},
-      "users":$(initSingBoxClients 8),
-      "tag": "VLESSRealityGRPC",
-      "tls": {
-        "enabled": true,
-        "server_name": "${realityServerName}",
-        "reality": {
-            "enabled": true,
-            "handshake":{
-                "server":"${realityServerName}",
-                "server_port":${realityDomainPort}
-            },
-            "private_key": "${realityPrivateKey}",
-            "short_id": [
-                "",
-                "${realityShortId}"
-            ]
-        }
-      },
-      "transport": {
-          "type": "grpc",
-          "service_name": "grpc"
-      }
-    }
-  ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/08_VLESS_vision_gRPC_inbounds.json >/dev/null 2>&1
+        rm -f ${V2RAY_AGENT_BASE}/sing-box/conf/config/07_VLESS_vision_reality_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",6," || [[ "$1" == "all" ]]; then
@@ -4828,35 +4448,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json >/dev/null 2>&1
-    fi
-
-    if echo "${selectCustomInstallType}" | grep -q ",4," || [[ "$1" == "all" ]]; then
-        echoContent yellow "\n================== 配置 Trojan ==================\n"
-        echoContent skyBlue "\n开始配置Trojan协议端口"
-        echo
-        mapfile -t result < <(initSingBoxPort "${singBoxTrojanPort}")
-        echoContent green "\n ---> Trojan端口：${result[-1]}"
-        cat <<EOF >${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json
-{
-    "inbounds": [
-        {
-            "type": "trojan",
-            "listen": "::",
-            "listen_port": ${result[-1]},
-            "users": $(initSingBoxClients 4),
-            "tls": {
-                "enabled": true,
-                "server_name":"${sslDomain}",
-                "certificate_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.crt",
-                "key_path": "${V2RAY_AGENT_BASE}/tls/${sslDomain}.key"
-            }
-        }
-    ]
-}
-EOF
-    elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/04_trojan_TCP_inbounds.json >/dev/null 2>&1
+        rm -f ${V2RAY_AGENT_BASE}/sing-box/conf/config/06_hysteria2_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",9," || [[ "$1" == "all" ]]; then
@@ -4890,11 +4482,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json >/dev/null 2>&1
-    fi
-
-    if echo "${selectCustomInstallType}" | grep -q ",10," || echo "${selectCustomInstallType}" | grep -q ",11," || [[ "$1" == "all" ]]; then
-        echoContent yellow " ---> Naive/VMess+HTTPUpgrade 已被移除"
+        rm -f ${V2RAY_AGENT_BASE}/sing-box/conf/config/09_tuic_inbounds.json >/dev/null 2>&1
     fi
 
     if echo "${selectCustomInstallType}" | grep -q ",13," || [[ "$1" == "all" ]]; then
@@ -4923,7 +4511,7 @@ EOF
 }
 EOF
     elif [[ -z "$3" ]]; then
-        rm ${V2RAY_AGENT_BASE}/sing-box/conf/config/13_anytls_inbounds.json >/dev/null 2>&1
+        rm -f ${V2RAY_AGENT_BASE}/sing-box/conf/config/13_anytls_inbounds.json >/dev/null 2>&1
     fi
 
     if [[ -z "$3" ]]; then
@@ -5642,21 +5230,33 @@ removeUser() {
 # 更新脚本
 updateV2RayAgent() {
     echoContent skyBlue "\n进度  $1/${totalProgress} : 更新v2ray-agent脚本"
+    local tmpScript="${V2RAY_AGENT_BASE}/install.sh.tmp"
+    rm -f "${tmpScript}"
     if [[ "${release}" == "alpine" ]]; then
-        wget -c -q -P ${V2RAY_AGENT_BASE}/ -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
+        wget -q -O "${tmpScript}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
     else
-        wget -c -q "${wgetShowProgressStatus}" -P ${V2RAY_AGENT_BASE}/ -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
+        wget -q "${wgetShowProgressStatus}" -O "${tmpScript}" "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh"
     fi
 
-    sudo chmod 700 ${V2RAY_AGENT_BASE}/install.sh
+    if [[ ! -s "${tmpScript}" ]] || ! head -1 "${tmpScript}" | grep -q '^#!/'; then
+        rm -f "${tmpScript}"
+        echoContent red "\n ---> 下载更新失败或文件异常，已保留现有脚本"
+        echoContent yellow "如更新不成功，请手动执行下面命令\n"
+        echoContent skyBlue "wget -P /root -N https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh && chmod 700 /root/install.sh && /root/install.sh"
+        echo
+        exit 1
+    fi
+
+    chmod 700 "${tmpScript}"
+    mv -f "${tmpScript}" "${V2RAY_AGENT_BASE}/install.sh"
     local version
-    version=$(grep '当前版本：v' "${V2RAY_AGENT_BASE}/install.sh" | awk -F "[v]" '{print $2}' | tail -n +2 | head -n 1 | awk -F "[\"]" '{print $1}')
+    version=$(grep -m1 '当前版本：v' "${V2RAY_AGENT_BASE}/install.sh" | awk -F '[v]' '{print $2}' | awk -F '[\"]' '{print $1}')
 
     echoContent green "\n ---> 更新完毕"
     echoContent yellow " ---> 请手动执行[vasma]打开脚本"
     echoContent green " ---> 当前版本：${version}\n"
     echoContent yellow "如更新不成功，请手动执行下面命令\n"
-    echoContent skyBlue "wget -P /root -N --no-check-certificate https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh && chmod 700 /root/install.sh && /root/install.sh"
+    echoContent skyBlue "wget -P /root -N https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/install.sh && chmod 700 /root/install.sh && /root/install.sh"
     echo
     exit 0
 }
@@ -5807,7 +5407,7 @@ EOF
 # 脚本快捷方式
 aliasInstall() {
 
-    if [[ -f "$HOME/install.sh" ]] && [[ -d "${V2RAY_AGENT_BASE}" ]] && grep <"$HOME/install.sh" -q "作者:mack-a"; then
+    if [[ -f "$HOME/install.sh" ]] && [[ -d "${V2RAY_AGENT_BASE}" ]] && grep -qE "作者[:：]mack-a" "$HOME/install.sh"; then
         mv "$HOME/install.sh" ${V2RAY_AGENT_BASE}/install.sh
         local vasmaType=
         if [[ -d "/usr/bin/" ]]; then
@@ -6818,8 +6418,8 @@ refreshIP() {
     echoContent red "\n=============================================================="
 
     # 检测本地IP
-    local v4=$(curl -s4m5 icanhazip.com -k 2>/dev/null)
-    local v6=$(curl -s6m5 icanhazip.com -k 2>/dev/null)
+    local v4=$(curl -s4m5 https://icanhazip.com 2>/dev/null)
+    local v6=$(curl -s6m5 https://icanhazip.com 2>/dev/null)
 
     if [[ -z "${v4}" && -z "${v6}" ]]; then
         echoContent red " ---> 无法获取本地IP地址"
@@ -7904,66 +7504,90 @@ EOF
     exit 0
 }
 
-# sing-box 个性化安装
+# 规范化并校验多选协议列表（仅保留白名单协议号）
+_normalizeProtocolSelection() {
+    local raw="$1"
+    local allowed_re="$2"
+    raw="${raw// /}"
+    if [[ -z "${raw}" ]]; then
+        return 1
+    fi
+    if echo "${raw}" | grep -q "，"; then
+        echoContent red " ---> 请使用英文逗号分隔" >&2
+        return 1
+    fi
+    local normalized=","
+    local item
+    IFS=',' read -r -a _parts <<<"${raw}"
+    for item in "${_parts[@]}"; do
+        if [[ -z "${item}" ]]; then
+            continue
+        fi
+        if ! [[ "${item}" =~ ^(${allowed_re})$ ]]; then
+            echoContent red " ---> 不支持的协议编号: ${item}" >&2
+            return 1
+        fi
+        if [[ "${normalized}" != *",${item},"* ]]; then
+            normalized="${normalized}${item},"
+        fi
+    done
+    if [[ "${normalized}" == "," ]]; then
+        return 1
+    fi
+    echo "${normalized}"
+    return 0
+}
+
+# sing-box 个性化安装（精简四协议：Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 customSingBoxInstall() {
     echoContent skyBlue "\n========================个性化安装============================"
-    echoContent yellow "0.VLESS+Vision+TCP"
-    echoContent yellow "1.VLESS+TLS+WS[仅CDN推荐]"
-    echoContent yellow "3.VMess+TLS+WS[仅CDN推荐]"
-    echoContent yellow "4.Trojan+TLS[不推荐]"
-    echoContent yellow "6.Hysteria2"
-    echoContent yellow "7.VLESS+Reality+Vision"
-    echoContent yellow "8.VLESS+Reality+gRPC"
-    echoContent yellow "9.Tuic"
-    # 10.Naive removed
-    # 11.VMess+TLS+HTTPUpgrade removed
-    echoContent yellow "13.anytls"
+    echoContent yellow "6.Hysteria2（UDP/QUIC，需域名与TLS证书）"
+    echoContent yellow "7.VLESS+Reality+Vision（TCP，无需域名与证书）"
+    echoContent yellow "9.TUIC（UDP/QUIC，需域名与TLS证书）"
+    echoContent yellow "13.AnyTLS（TCP，需域名与TLS证书）"
 
-    read -r -p "请选择[多选]，[例如:1,2,3]:" selectCustomInstallType
+    local rawSelection=""
+    read -r -p "请选择[多选，英文逗号分隔，例如:6,7,9,13]:" rawSelection
     echoContent skyBlue "--------------------------------------------------------------"
-    if echo "${selectCustomInstallType}" | grep -q "，"; then
-        echoContent red " ---> 请使用英文逗号分隔"
-        exit 0
+    local normalized=""
+    if ! normalized=$(_normalizeProtocolSelection "${rawSelection}" "6|7|9|13"); then
+        echoContent red " ---> 输入不合法，请重新选择"
+        customSingBoxInstall
+        return
     fi
-    if [[ "${selectCustomInstallType}" != "10" ]] && [[ "${selectCustomInstallType}" != "11" ]] && [[ "${selectCustomInstallType}" != "13" ]] && ((${#selectCustomInstallType} >= 2)) && ! echo "${selectCustomInstallType}" | grep -q ","; then
-        echoContent red " ---> 多选请使用英文逗号分隔"
-        exit 0
-    fi
-    if [[ "${selectCustomInstallType: -1}" != "," ]]; then
-        selectCustomInstallType="${selectCustomInstallType},"
-    fi
-    if [[ "${selectCustomInstallType:0:1}" != "," ]]; then
-        selectCustomInstallType=",${selectCustomInstallType},"
+    selectCustomInstallType="${normalized}"
+
+    readLastInstallationConfig
+    unInstallSubscribe
+    local needTLS=false
+    if [[ "${selectCustomInstallType}" == *,6,* ]] || [[ "${selectCustomInstallType}" == *,9,* ]] || [[ "${selectCustomInstallType}" == *,13,* ]]; then
+        needTLS=true
     fi
 
-    if [[ "${selectCustomInstallType//,/}" =~ ^[0-9]+$ ]]; then
-        readLastInstallationConfig
-        unInstallSubscribe
-        totalProgress=9
-        installTools 1
-        # 申请tls
-        if echo "${selectCustomInstallType}" | grep -q -E ",0,|,1,|,3,|,4,|,6,|,9,|,10,|,11,|,13,"; then
+    totalProgress=8
+    installTools 1
+    if [[ "${needTLS}" == "true" ]]; then
+        if [[ -n "${btDomain}" ]]; then
+            echoContent skyBlue "\n进度  2/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
+        else
             initTLSNginxConfig 2
             installTLS 3
-            handleNginx stop
         fi
-
-        installSingBox 4
-        installSingBoxService 5
-        initSingBoxConfig custom 6
-        cleanUp xrayDel
-        installCronTLS 7
-        handleSingBox stop
-        handleSingBox start
-        handleNginx stop
-        handleNginx start
-        # 生成账号
-        checkGFWStatue 8
-        showAccounts 9
     else
-        echoContent red " ---> 输入不合法"
-        customSingBoxInstall
+        echoContent skyBlue "\n进度  2/${totalProgress} : 仅安装 VLESS+Reality+Vision，跳过TLS证书步骤"
     fi
+
+    installSingBox 4
+    installSingBoxService 5
+    initSingBoxConfig custom 6
+    cleanUp xrayDel
+    if [[ "${needTLS}" == "true" ]]; then
+        installCronTLS 7
+    fi
+    handleSingBox stop
+    handleSingBox start
+    checkGFWStatue 8
+    showAccounts 8
 }
 
 # 一键无域名Xray-core Reality
@@ -7973,8 +7597,6 @@ installXrayReality() {
     unInstallSubscribe
     totalProgress=6
     installTools 1
-
-    handleNginx stop
 
     # 安装Xray
     installXray 2 false
@@ -7988,9 +7610,9 @@ installXrayReality() {
     checkGFWStatue 5
     showAccounts 6
 }
+
 # 一键无域名sing-box Reality
 installSingBoxReality() {
-
     selectCustomInstallType=",7,"
     readLastInstallationConfig
     unInstallSubscribe
@@ -8007,116 +7629,34 @@ installSingBoxReality() {
     checkGFWStatue 5
     showAccounts 6
 }
-# Xray-core个性化安装
+
+# Xray-core个性化安装（精简版仅保留 VLESS+Reality+Vision）
 customXrayInstall() {
-    echoContent skyBlue "\n========================个性化安装============================"
-    echoContent yellow "VLESS前置，默认安装0，无域名安装Reality只选择7即可"
-    echoContent yellow "0.VLESS+TLS_Vision+TCP[推荐]"
-    echoContent yellow "1.VLESS+TLS+WS[仅CDN推荐]"
-    #    echoContent yellow "2.Trojan+TLS+gRPC[仅CDN推荐]"
-    echoContent yellow "3.VMess+TLS+WS[仅CDN推荐]"
-    echoContent yellow "4.Trojan+TLS[不推荐]"
-    #    echoContent yellow "5.VLESS+TLS+gRPC[仅CDN推荐]"
-    echoContent yellow "7.VLESS+Reality+uTLS+Vision[推荐]"
-    # echoContent yellow "8.VLESS+Reality+gRPC"
-    echoContent yellow "12.VLESS+Reality+XHTTP+TLS[CDN可用]"
-    read -r -p "请选择[多选]，[例如:1,2,3]:" selectCustomInstallType
-    echoContent skyBlue "--------------------------------------------------------------"
-    if echo "${selectCustomInstallType}" | grep -q "，"; then
-        echoContent red " ---> 请使用英文逗号分隔"
-        exit 0
+    echoContent skyBlue "\n======================== Xray-core 安装 ========================"
+    echoContent yellow "精简版 Xray-core 仅保留 7.VLESS+Reality+Vision（无需域名/证书/Nginx）"
+    echoContent yellow "提示：Xray 原生不支持 Hysteria2 / TUIC / AnyTLS 服务端，如需多协议请选择 sing-box"
+    read -r -p "按回车确认安装，或输入 n 返回:" _confirmXray
+    if [[ "${_confirmXray}" == "n" ]]; then
+        menu
+        return
     fi
-    if [[ "${selectCustomInstallType}" != "12" ]] && ((${#selectCustomInstallType} >= 2)) && ! echo "${selectCustomInstallType}" | grep -q ","; then
-        echoContent red " ---> 多选请使用英文逗号分隔"
-        exit 0
-    fi
-    if echo "${selectCustomInstallType}" | grep -qE '^(7|7,12|12)$'; then
-        selectCustomInstallType=",${selectCustomInstallType},"
-    else
-        if ! echo "${selectCustomInstallType}" | grep -q "0,"; then
-            selectCustomInstallType=",0,${selectCustomInstallType},"
-        else
-            selectCustomInstallType=",${selectCustomInstallType},"
-        fi
-    fi
-    if [[ "${selectCustomInstallType:0:1}" != "," ]]; then
-        selectCustomInstallType=",${selectCustomInstallType},"
-    fi
-    if [[ "${selectCustomInstallType//,/}" =~ ^[0-7]+$ ]]; then
-        readLastInstallationConfig
-        unInstallSubscribe
-        # checkBTPanel
-        # check1Panel
-        totalProgress=12
-        installTools 1
-        if [[ -n "${btDomain}" ]]; then
-            echoContent skyBlue "\n进度  3/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
-            handleXray stop
-            if [[ "${selectCustomInstallType}" != ",7," ]]; then
-                customPortFunction
-            fi
-        else
-            # 申请tls
-            if ! echo "${selectCustomInstallType}" | grep -qE '^(,7,|,7,12,|,12,)$'; then
-                initTLSNginxConfig 2
-                handleXray stop
-                installTLS 3
-            else
-                echoContent skyBlue "\n进度  2/${totalProgress} : 检测到仅安装Reality，跳过TLS证书步骤"
-            fi
-        fi
-
-        handleNginx stop
-        # 随机path
-        if echo "${selectCustomInstallType}" | grep -qE ",1,|,2,|,3,|,5,|,12,"; then
-            randomPathFunction 4
-        fi
-        if [[ -n "${btDomain}" ]]; then
-            echoContent skyBlue "\n进度  6/${totalProgress} : 检测到宝塔面板/1Panel，跳过伪装网站"
-        else
-            nginxBlog 6
-        fi
-        if ! echo "${selectCustomInstallType}" | grep -qE '^(,7,|,7,12,|,12,)$'; then
-            updateRedirectNginxConf
-            handleNginx start
-        fi
-
-        # 安装Xray
-        installXray 7 false
-        installXrayService 8
-        initXrayConfig custom 9
-        cleanUp singBoxDel
-        if ! echo "${selectCustomInstallType}" | grep -qE '^(,7,|,7,12,|,12,)$'; then
-            installCronTLS 10
-        fi
-
-        handleXray stop
-        handleXray start
-        # 生成账号
-        checkGFWStatue 11
-        showAccounts 12
-    else
-        echoContent red " ---> 输入不合法"
-        customXrayInstall
-    fi
+    installXrayReality
 }
 
 # 选择核心安装sing-box、xray-core
 selectCoreInstall() {
     echoContent skyBlue "\n功能 1/${totalProgress} : 选择核心安装"
     echoContent red "\n=============================================================="
-    echoContent yellow "1.Xray-core"
-    echoContent yellow "2.sing-box"
+    echoContent yellow "1.Xray-core（仅 VLESS+Reality+Vision）"
+    echoContent yellow "2.sing-box（推荐：VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
     echoContent red "=============================================================="
     read -r -p "请选择:" selectCoreType
     case ${selectCoreType} in
     1)
-        if [[ "${selectInstallType}" == "1" ]]; then
+        if [[ "${selectInstallType}" == "1" ]] || [[ "${selectInstallType}" == "3" ]]; then
             xrayCoreInstall
         elif [[ "${selectInstallType}" == "2" ]]; then
             customXrayInstall
-        elif [[ "${selectInstallType}" == "3" ]]; then
-            installXrayReality
         fi
         ;;
     2)
@@ -8135,87 +7675,36 @@ selectCoreInstall() {
     esac
 }
 
-# xray-core 安装
+# xray-core 全量安装（精简版仅保留 VLESS+Reality+Vision，无 Nginx/TLS 依赖）
 xrayCoreInstall() {
-    readLastInstallationConfig
-    unInstallSubscribe
-    # checkBTPanel
-    # check1Panel
-    selectCustomInstallType=
-    totalProgress=12
-    installTools 2
-    if [[ -n "${btDomain}" ]]; then
-        echoContent skyBlue "\n进度  3/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
-        handleXray stop
-        customPortFunction
-    else
-        # 申请tls
-        initTLSNginxConfig 3
-        handleXray stop
-        installTLS 4
-    fi
-
-    handleNginx stop
-    randomPathFunction 5
-
-    # 安装Xray
-    installXray 6 false
-    installXrayService 7
-    initXrayConfig all 8
-    cleanUp singBoxDel
-    installCronTLS 9
-    if [[ -n "${btDomain}" ]]; then
-        echoContent skyBlue "\n进度  11/${totalProgress} : 检测到宝塔面板/1Panel，跳过伪装网站"
-    else
-        nginxBlog 10
-    fi
-    updateRedirectNginxConf
-    handleXray stop
-    sleep 2
-    handleXray start
-
-    handleNginx start
-    # 生成账号
-    checkGFWStatue 11
-    showAccounts 12
+    installXrayReality
 }
 
-# sing-box 全部安装
+# sing-box 四协议全量安装（Hysteria2 / VLESS+Reality+Vision / TUIC / AnyTLS，无 Nginx 依赖）
 singBoxInstall() {
     readLastInstallationConfig
     unInstallSubscribe
-    # checkBTPanel
-    # check1Panel
-    selectCustomInstallType=
+    selectCustomInstallType=",6,7,9,13,"
     totalProgress=8
     installTools 2
 
     if [[ -n "${btDomain}" ]]; then
         echoContent skyBlue "\n进度  3/${totalProgress} : 检测到宝塔面板/1Panel，跳过申请TLS步骤"
-        handleXray stop
-        customPortFunction
     else
-        # 申请tls
         initTLSNginxConfig 3
-        handleXray stop
         installTLS 4
     fi
 
-    handleNginx stop
-
     installSingBox 5
     installSingBoxService 6
-    initSingBoxConfig all 7
+    initSingBoxConfig custom 7
 
     cleanUp xrayDel
     installCronTLS 8
 
     handleSingBox stop
     handleSingBox start
-    handleNginx stop
-    handleNginx start
-    # 生成账号
-    showAccounts 9
+    showAccounts 8
 }
 
 # 核心管理
@@ -8609,7 +8098,7 @@ installSubscribe() {
         echo
         local httpSubscribeStatus=
 
-        if [[ "${selectCustomInstallType}" != *,0,* ]] && [[ "${selectCustomInstallType}" != *,1,* ]] && [[ "${selectCustomInstallType}" != *,2,* ]] && [[ "${selectCustomInstallType}" != *,3,* ]] && [[ "${selectCustomInstallType}" != *,4,* ]] && [[ "${selectCustomInstallType}" != *,5,* ]] && [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,10,* ]] && [[ "${selectCustomInstallType}" != *,11,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,0,* ]] && [[ "${currentInstallProtocolType}" != *,1,* ]] && [[ "${currentInstallProtocolType}" != *,2,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,4,* ]] && [[ "${currentInstallProtocolType}" != *,5,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,10,* ]] && [[ "${currentInstallProtocolType}" != *,11,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
+        if [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
             httpSubscribeStatus=true
         fi
 
@@ -9624,7 +9113,7 @@ manageReality() {
     readCustomPort
     readSingBoxConfig
 
-    if [[ "${currentInstallProtocolType}" != *,7,* ]] && [[ "${currentInstallProtocolType}" != *,8,* ]] || [[ -z "${coreInstallType}" ]]; then
+    if [[ "${currentInstallProtocolType}" != *,7,* ]] || [[ -z "${coreInstallType}" ]]; then
         echoContent red "\n ---> 请先安装Reality协议，参考教程 https://www.v2ray-agent.com/archives/1680104902581#heading-11"
         exit 0
     fi
@@ -9633,12 +9122,7 @@ manageReality() {
         selectCustomInstallType=",7,"
         initXrayConfig custom 1 true
     elif [[ "${coreInstallType}" == "2" ]]; then
-        if [[ "${currentInstallProtocolType}" == *,7,* ]]; then
-            selectCustomInstallType=",7,"
-        fi
-        if [[ "${currentInstallProtocolType}" == *,8,* ]]; then
-            selectCustomInstallType="${selectCustomInstallType},8,"
-        fi
+        selectCustomInstallType=",7,"
         initSingBoxConfig custom 1 true
     fi
 
@@ -9647,11 +9131,28 @@ manageReality() {
 }
 
 # 安装reality scanner
+_getRealityScannerBin() {
+    local arch
+    arch="$(uname -m)"
+    case "${arch}" in
+        x86_64|amd64) echo "RealiTLScanner-linux-amd64" ;;
+        aarch64|arm64) echo "RealiTLScanner-linux-arm64" ;;
+        *) echo "" ;;
+    esac
+}
+
 installRealityScanner() {
-    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64" ]]; then
-        version=$(curl -s https://api.github.com/repos/XTLS/RealiTLScanner/releases?per_page=1 | jq -r '.[]|.tag_name')
-        wget -c -q -P ${V2RAY_AGENT_BASE}/xray/reality_scan/ "https://github.com/XTLS/RealiTLScanner/releases/download/${version}/RealiTLScanner-linux-64"
-        chmod 755 ${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64
+    local binName
+    binName="$(_getRealityScannerBin)"
+    if [[ -z "${binName}" ]]; then
+        echoContent red " ---> RealiTLScanner 暂不支持当前架构: $(uname -m)"
+        return 1
+    fi
+    mkdir -p "${V2RAY_AGENT_BASE}/xray/reality_scan"
+    if [[ ! -f "${V2RAY_AGENT_BASE}/xray/reality_scan/${binName}" ]]; then
+        version=$(curl -s https://api.github.com/repos/XTLS/RealiTLScanner/releases/latest | jq -r '.tag_name')
+        wget -q -O "${V2RAY_AGENT_BASE}/xray/reality_scan/${binName}" "https://github.com/XTLS/RealiTLScanner/releases/download/${version}/${binName}"
+        chmod 755 "${V2RAY_AGENT_BASE}/xray/reality_scan/${binName}"
     fi
 }
 # reality scanner
@@ -9688,7 +9189,12 @@ realityScanner() {
     read -r -p "IP是否正确？[y/n]:" ipStatus
     if [[ "${ipStatus}" == "y" ]]; then
         echoContent yellow "结果存储在 ${V2RAY_AGENT_BASE}/xray/reality_scan/result.log 文件中\n"
-        ${V2RAY_AGENT_BASE}/xray/reality_scan/RealiTLScanner-linux-64 -addr "${publicIP}" | tee ${V2RAY_AGENT_BASE}/xray/reality_scan/result.log
+        local _scanBin; _scanBin="$(_getRealityScannerBin)"
+        if [[ -z "${_scanBin}" ]] || [[ ! -x "${V2RAY_AGENT_BASE}/xray/reality_scan/${_scanBin}" ]]; then
+            installRealityScanner || return 1
+            _scanBin="$(_getRealityScannerBin)"
+        fi
+        "${V2RAY_AGENT_BASE}/xray/reality_scan/${_scanBin}" -addr "${publicIP}" | tee "${V2RAY_AGENT_BASE}/xray/reality_scan/result.log"
     else
         echoContent red " ---> 无法读取正确IP"
     fi
@@ -9819,9 +9325,9 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.5.17"
+    echoContent green "当前版本：v3.6.0-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
-    echoContent green "描述：八合一共存脚本\c"
+    echoContent green "描述：精简四协议版（VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus
     checkWgetShowProgress
     echoContent red "\n=============================================================="
@@ -9929,24 +9435,14 @@ unInstall() {
     echoContent green " ---> 开始卸载..."
     systemctl stop sing-box xray nginx 2>/dev/null
     systemctl disable sing-box xray 2>/dev/null
-    rm -rf ${V2RAY_AGENT_BASE} /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service 2>/dev/null
-    rm -f /etc/nginx/conf.d/subscribe.conf /etc/nginx/conf.d/alone.conf /etc/nginx/conf.d/sing* 2>/dev/null
-    # 逐个尝试包管理器卸载nginx，避免一个失败影响其他
-    local _uninstalled=false
-    if command -v apt >/dev/null 2>&1; then
-        apt purge -y nginx >/dev/null 2>&1 && _uninstalled=true
+    if [[ -n "${V2RAY_AGENT_BASE}" && "${V2RAY_AGENT_BASE}" != "/" ]]; then
+        rm -rf "${V2RAY_AGENT_BASE}" 2>/dev/null
     fi
-    if ! ${_uninstalled} && command -v yum >/dev/null 2>&1; then
-        yum remove -y nginx >/dev/null 2>&1 && _uninstalled=true
-    fi
-    if ! ${_uninstalled} && command -v apk >/dev/null 2>&1; then
-        apk del nginx >/dev/null 2>&1 && _uninstalled=true
-    fi
-    if ! ${_uninstalled}; then
-        echoContent yellow " ---> nginx卸载未成功（可能未通过包管理器安装），请手动清理"
-    fi
+    rm -f /etc/systemd/system/sing-box.service /etc/systemd/system/xray.service 2>/dev/null
+    rm -f /etc/nginx/conf.d/subscribe.conf /etc/nginx/conf.d/alone.conf 2>/dev/null
+    echoContent yellow " ---> 已仅清理本脚本生成的 Nginx 配置（未卸载系统 Nginx，以免影响其他站点）"
     systemctl daemon-reload 2>/dev/null
-    rm -f /root/install.sh /usr/local/bin/vasma 2>/dev/null
+    rm -f /root/install.sh /usr/bin/vasma /usr/sbin/vasma /usr/local/bin/vasma 2>/dev/null
     # 清理crontab中的相关任务
     crontab -l 2>/dev/null | grep -v "v2ray-agent\|acme.sh" | crontab - 2>/dev/null
     echoContent green " ---> 卸载完成"
