@@ -722,7 +722,7 @@ allowPort() {
         fi
     elif systemctl status firewalld 2>/dev/null | grep -q "active (running)"; then
         local updateFirewalldStatus=
-        if ! firewall-cmd --list-ports --permanent | grep -qw "$1/${type}"; then
+        if ! firewall-cmd --list-ports --permanent | tr ' ' '\n' | grep -qxF "${1}/${type}"; then
             updateFirewalldStatus=true
             local firewallPort=$1
             if echo "${firewallPort}" | grep -q ":"; then
@@ -829,12 +829,12 @@ unInstallSingBox() {
     local type=$1
     if [[ -n "${singBoxConfigPath}" ]]; then
         if grep -q 'tuic' <${V2RAY_AGENT_BASE}/sing-box/conf/config.json && [[ "${type}" == "tuic" ]]; then
-            rm "${singBoxConfigPath}09_tuic_inbounds.json"
+            rm -f "${singBoxConfigPath}09_tuic_inbounds.json"
             echoContent green " ---> 删除sing-box tuic配置成功"
         fi
 
         if grep -q 'hysteria2' <${V2RAY_AGENT_BASE}/sing-box/conf/config.json && [[ "${type}" == "hysteria2" ]]; then
-            rm "${singBoxConfigPath}06_hysteria2_inbounds.json"
+            rm -f "${singBoxConfigPath}06_hysteria2_inbounds.json"
             echoContent green " ---> 删除sing-box hysteria2配置成功"
         fi
         if [[ -z "${type}" ]]; then
@@ -850,7 +850,7 @@ unInstallSingBox() {
         handleSingBox start
     else
         handleSingBox stop
-        rm /etc/systemd/system/sing-box.service
+        rm -f /etc/systemd/system/sing-box.service
         rm -rf ${V2RAY_AGENT_BASE}/sing-box/*
         echoContent green " ---> sing-box 卸载完成"
     fi
@@ -1340,7 +1340,7 @@ module_hotfixes=true
 EOF
         sudo yum-config-manager --enable nginx-mainline >/dev/null 2>&1
     elif [[ "${release}" == "alpine" ]]; then
-        rm "${nginxConfigPath}default.conf"
+        rm -f "${nginxConfigPath}default.conf"
     fi
     ${installType} nginx >/dev/null 2>&1
     bootStartup nginx
@@ -1465,7 +1465,7 @@ EOF
         # 检查域名+端口的开放
         checkPortOpenResult=$(curl -s -m 10 "http://${domain}:${port}/checkPort")
         localIP=$(curl -s -m 10 "http://${domain}:${port}/ip")
-        rm "${nginxConfigPath}checkPortOpen.conf"
+        rm -f "${nginxConfigPath}checkPortOpen.conf"
         handleNginx stop
         if [[ "${checkPortOpenResult}" == "fjkvymb6len" ]]; then
             echoContent green " ---> 检测到${port}端口已开放"
@@ -2510,9 +2510,7 @@ renewalTLS() {
             echoContent yellow " ---> 未找到可续期的 acme 证书文件，跳过自动续期"
             return 0
         fi
-        modifyTime=$(stat --format=%z "${certFile}")
-
-        modifyTime=$(date +%s -d "${modifyTime}")
+        modifyTime=$(stat -c %Y "${certFile}" 2>/dev/null || date +%s -d "$(stat --format=%z "${certFile}")")
         currentTime=$(date +%s)
         ((stampDiff = currentTime - modifyTime))
         ((days = stampDiff / 86400))
@@ -2733,7 +2731,7 @@ installXray() {
             version=$(curl -s https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases?per_page=1 | jq -r '.[]|.tag_name')
             echoContent skyBlue "------------------------Version-------------------------------"
             echo "version:${version}"
-            rm ${V2RAY_AGENT_BASE}/xray/geo* >/dev/null 2>&1
+            rm -f ${V2RAY_AGENT_BASE}/xray/geo* >/dev/null 2>&1
 
             if [[ "${release}" == "alpine" ]]; then
                 wget -c -q -P ${V2RAY_AGENT_BASE}/xray/ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
@@ -2819,7 +2817,7 @@ updateGeoSite() {
     version=$(curl -s https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases?per_page=1 | jq -r '.[]|.tag_name')
     echoContent skyBlue "------------------------Version-------------------------------"
     echo "version:${version}"
-    rm ${configPath}../geo* >/dev/null
+    rm -f ${configPath}../geo* >/dev/null
 
     if [[ "${release}" == "alpine" ]]; then
         wget -c -q -P ${configPath}../ "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/${version}/geosite.dat"
@@ -3736,7 +3734,10 @@ addSingBoxOutbound() {
              "type": "direct",
              "tag": "${tag}",
              "detour": "${detour}",
-             "domain_strategy": "${type}_only"
+             "domain_resolver": {
+                 "server": "local",
+                 "strategy": "${type}_only"
+             }
         }
     ]
 }
@@ -3772,7 +3773,10 @@ EOF
         {
              "type": "direct",
              "tag": "${tag}",
-             "domain_strategy": "${type}_only"
+             "domain_resolver": {
+                 "server": "local",
+                 "strategy": "${type}_only"
+             }
         }
     ]
 }
@@ -3967,7 +3971,7 @@ EOF
 removeXrayOutbound() {
     local tag=$1
     if [[ -f "${V2RAY_AGENT_BASE}/xray/conf/${tag}.json" ]]; then
-        rm "${V2RAY_AGENT_BASE}/xray/conf/${tag}.json" >/dev/null 2>&1
+        rm -f "${V2RAY_AGENT_BASE}/xray/conf/${tag}.json" >/dev/null 2>&1
     fi
 }
 # 移除sing-box配置
@@ -3975,7 +3979,7 @@ removeSingBoxConfig() {
 
     local tag=$1
     if [[ -f "${singBoxConfigPath}${tag}.json" ]]; then
-        rm "${singBoxConfigPath}${tag}.json"
+        rm -f "${singBoxConfigPath}${tag}.json"
     fi
 }
 
@@ -4076,7 +4080,7 @@ singBoxHysteria2Install() {
 
 # 合并config
 singBoxMergeConfig() {
-    rm ${V2RAY_AGENT_BASE}/sing-box/conf/config.json >/dev/null 2>&1
+    rm -f ${V2RAY_AGENT_BASE}/sing-box/conf/config.json >/dev/null 2>&1
     ${V2RAY_AGENT_BASE}/sing-box/sing-box merge config.json -C ${V2RAY_AGENT_BASE}/sing-box/conf/config/ -D ${V2RAY_AGENT_BASE}/sing-box/conf/ >/dev/null 2>&1
 }
 
@@ -4364,7 +4368,7 @@ EOF
     "rules": [
       {
         "inboundTag": [
-          "dokodemo-in"
+          "dokodemo-in-VLESSReality"
         ],
         "domain": [
           "${realityServerName}"
@@ -4373,7 +4377,7 @@ EOF
       },
       {
         "inboundTag": [
-          "dokodemo-in"
+          "dokodemo-in-VLESSReality"
         ],
         "outboundTag": "blackhole_out"
       }
@@ -5672,7 +5676,7 @@ ipv6Routing() {
                 removeXrayOutbound wireguard_out_IPv6
                 removeXrayOutbound socks5_outbound
 
-                rm ${configPath}09_routing.json >/dev/null 2>&1
+                rm -f ${configPath}09_routing.json >/dev/null 2>&1
             fi
             if [[ -n "${singBoxConfigPath}" ]]; then
 
@@ -6440,7 +6444,7 @@ unInstallWireGuard() {
 
     if [[ -n "${singBoxConfigPath}" ]]; then
         if [[ ! -f "${singBoxConfigPath}wireguard_endpoints_IPv6_route.json" && ! -f "${singBoxConfigPath}wireguard_endpoints_IPv4_route.json" ]]; then
-            rm "${singBoxConfigPath}wireguard_outbound.json" >/dev/null 2>&1
+            rm -f "${singBoxConfigPath}wireguard_outbound.json" >/dev/null 2>&1
             rm -rf ${V2RAY_AGENT_BASE}/warp/config >/dev/null 2>&1
         fi
     fi
@@ -6524,7 +6528,7 @@ warpRoutingReg() {
                 removeXrayOutbound blackhole_out
                 removeXrayOutbound socks5_outbound
 
-                rm ${configPath}09_routing.json >/dev/null 2>&1
+                rm -f ${configPath}09_routing.json >/dev/null 2>&1
             fi
 
             if [[ -n "${singBoxConfigPath}" ]]; then
@@ -6902,7 +6906,7 @@ setSocks5OutboundRoutingAll() {
             removeXrayOutbound wireguard_out_IPv4
             removeXrayOutbound wireguard_out_IPv6
 
-            rm ${configPath}09_routing.json >/dev/null 2>&1
+            rm -f ${configPath}09_routing.json >/dev/null 2>&1
         fi
         if [[ -n "${singBoxConfigPath}" ]]; then
 
@@ -7626,7 +7630,8 @@ EOF
     "dns": {
         "servers":[
             {
-                "type":"local"
+                "tag": "local",
+                "type": "local"
             }
         ]
     }
@@ -7661,7 +7666,8 @@ EOF
     "dns": {
         "servers":[
             {
-                "type":"local"
+                "tag": "local",
+                "type": "local"
             }
         ]
     }
@@ -8144,46 +8150,7 @@ showAccounts() {
         done
 
     fi
-    # naive
-    if [[ "${currentInstallProtocolType}" == *,10,* ]] || [[ -n "${singBoxNaivePort}" ]]; then
-        echoContent skyBlue "\n================================  naive TLS [推荐，不支持ClashMeta]  ================================\n"
 
-        jq -r -c '.inbounds[]|.users[]' "${configPath}10_naive_inbounds.json" | while read -r user; do
-            echoContent skyBlue "\n ---> 账号:$(echo "${user}" | jq -r .username)"
-            echo
-            defaultBase64Code naive "${singBoxNaivePort}" "$(echo "${user}" | jq -r .username)" "$(echo "${user}" | jq -r .password)"
-        done
-
-    fi
-    # VMess HTTPUpgrade
-    if [[ "${currentInstallProtocolType}" == *,11,* ]]; then
-        echoContent skyBlue "\n================================ VMess HTTPUpgrade TLS [仅CDN推荐]  ================================\n"
-        local path="${currentPath}vws"
-        if [[ ${coreInstallType} == "1" ]]; then
-            path="/${currentPath}vws"
-        elif [[ "${coreInstallType}" == "2" ]]; then
-            path="${singBoxVMessHTTPUpgradePath}"
-        fi
-        jq .inbounds[0].settings.clients//.inbounds[0].users ${configPath}11_VMess_HTTPUpgrade_inbounds.json | jq -c '.[]' | while read -r user; do
-            local email=
-            email=$(echo "${user}" | jq -r .email//.name)
-
-            local vmessHTTPUpgradePort=${currentDefaultPort}
-            if [[ "${coreInstallType}" == "2" ]]; then
-                vmessHTTPUpgradePort="${singBoxVMessHTTPUpgradePort}"
-            fi
-
-            local count=
-            while read -r line; do
-                echoContent skyBlue "\n ---> 账号:${email}${count}"
-                echo
-                if [[ -n "${line}" ]]; then
-                    defaultBase64Code vmessHTTPUpgrade "${vmessHTTPUpgradePort}" "${email}${count}" "$(echo "${user}" | jq -r .id//.uuid)" "${line}" "${path}"
-                    count=$((count + 1))
-                fi
-            done < <(echo "${currentCDNAddress}" | tr ',' '\n')
-        done
-    fi
 
     # AnyTLS
     if [[ "${currentInstallProtocolType}" == *,13,* ]] || [[ -n "${singBoxAnyTLSPort}" ]]; then
@@ -9127,28 +9094,38 @@ initRealityKey() {
     if [[ -z "${realityPrivateKey}" ]]; then
         if [[ "${selectCoreType}" == "2" || "${coreInstallType}" == "2" ]]; then
             realityX25519Key=$(${V2RAY_AGENT_BASE}/sing-box/sing-box generate reality-keypair)
-            realityPrivateKey=$(echo "${realityX25519Key}" | head -1 | awk '{print $2}')
-            realityPublicKey=$(echo "${realityX25519Key}" | tail -n 1 | awk '{print $2}')
-            echo "publicKey:${realityPublicKey}" >${V2RAY_AGENT_BASE}/sing-box/conf/config/reality_key
+            realityPrivateKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(PrivateKey|Private key):/{print $2; exit}' | tr -d '[:space:]')
+            realityPublicKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(PublicKey|Public key):/{print $2; exit}' | tr -d '[:space:]')
+            mkdir -p "${V2RAY_AGENT_BASE}/sing-box/conf/config"
+            echo "publicKey:${realityPublicKey}" >"${V2RAY_AGENT_BASE}/sing-box/conf/config/reality_key"
         else
-            read -r -e -p "请输入Private Key[回车自动生成]:" historyPrivateKey
-            if [[ -n "${historyPrivateKey}" ]]; then
-                realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519 -i "${historyPrivateKey}")
-            else
-                realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519)
-            fi
-            realityPrivateKey=$(echo "${realityX25519Key}" | grep "Private key" | awk '{print $3}')
-            realityPublicKey=$(echo "${realityX25519Key}" | grep "Public key" | awk '{print $3}')
+            local _rkAttempt=0
+            while [[ -z "${realityPrivateKey}" ]] && ((_rkAttempt < 3)); do
+                _rkAttempt=$((_rkAttempt + 1))
+                read -r -e -p "请输入Private Key[回车自动生成]:" historyPrivateKey
+                if [[ -n "${historyPrivateKey}" ]]; then
+                    realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519 -i "${historyPrivateKey}")
+                else
+                    realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519)
+                fi
+                # 兼容 Xray v25/v26 (PrivateKey:/Password:) 与旧版 (Private key:/Public key:)
+                realityPrivateKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(PrivateKey|Private key):/{print $2; exit}' | tr -d '[:space:]')
+                realityPublicKey=$(printf '%s\n' "${realityX25519Key}" | awk -F': ' '/^(Password|PublicKey|Public key):/{print $2; exit}' | tr -d '[:space:]')
+                if [[ -z "${realityPrivateKey}" || -z "${realityPublicKey}" ]]; then
+                    echoContent red "输入的Private Key不合法或解析失败（第 ${_rkAttempt}/3 次）"
+                    realityPrivateKey=""
+                    realityPublicKey=""
+                fi
+            done
             if [[ -z "${realityPrivateKey}" ]]; then
-                echoContent red "输入的Private Key不合法"
-                initRealityKey
-            else
-                mkdir -p ${V2RAY_AGENT_BASE}/reality
-                echo "${realityPrivateKey}" > ${V2RAY_AGENT_BASE}/reality/private_key
-                chmod 600 ${V2RAY_AGENT_BASE}/reality/private_key
-                echoContent green "\n privateKey: 已保存到 ${V2RAY_AGENT_BASE}/reality/private_key (权限600)"
-                echoContent green "\n publicKey:${realityPublicKey}"
+                echoContent red " ---> 生成/解析 Reality 密钥失败，已退出"
+                return 1
             fi
+            mkdir -p "${V2RAY_AGENT_BASE}/reality"
+            echo "${realityPrivateKey}" > "${V2RAY_AGENT_BASE}/reality/private_key"
+            chmod 600 "${V2RAY_AGENT_BASE}/reality/private_key"
+            echoContent green "\n privateKey: 已保存到 ${V2RAY_AGENT_BASE}/reality/private_key (权限600)"
+            echoContent green "\n publicKey:${realityPublicKey}"
         fi
     fi
 }
@@ -9158,7 +9135,7 @@ initRealityMldsa65() {
     if ${V2RAY_AGENT_BASE}/xray/xray tls ping "${realityServerName}:${realityDomainPort}" 2>/dev/null | grep -q "X25519MLKEM768"; then
         length=$(${V2RAY_AGENT_BASE}/xray/xray tls ping "${realityServerName}:${realityDomainPort}" | grep "Certificate chain's total length:" | awk '{print $5}' | head -1)
 
-        if [ "$length" -gt 3500 ]; then
+        if [[ "${length}" =~ ^[0-9]+$ ]] && ((length > 3500)); then
             if [[ -n "${currentRealityMldsa65}" && -z "${lastInstallationConfig}" ]]; then
                 read -r -e -p "读取到上次安装记录，是否使用上次安装时的Seed/Verify ？[y/n]:" historyMldsa65Status
                 if [[ "${historyMldsa65Status}" == "y" ]]; then
@@ -9570,7 +9547,7 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.6.2-lite"
+    echoContent green "当前版本：v3.6.3-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
     echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+TLS+WS[CF] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus

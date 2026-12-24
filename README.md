@@ -7,7 +7,7 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.6.2-lite`）
+## 支持协议（`v3.6.3-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
@@ -31,7 +31,14 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` ～ `v3.6.2-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.6.3-lite`）
+
+### `v3.6.3-lite` 全量复审修复（`sing-box v1.14` / `Xray v26` 兼容性）
+- **重大修复（Xray v25/v26 Reality 密钥生成必崩）**：`initRealityKey()` 原先只匹配旧版 `Private key` / `Public key`，而 Xray v25/v26 输出为 `PrivateKey:` / `Password:`，会导致空密钥并**无限递归崩栈** → 现已同时兼容新旧两种标签并改为最多 3 次 `while` 循环。
+- **重大修复（`sing-box v1.14` 移除字段）**：`addSingBoxOutbound()` 中已在 `sing-box 1.14.0` 移除的 `domain_strategy` 替换为 `domain_resolver: { "server": "local", "strategy": ... }`，并确保默认 `dns.json` 包含 `"tag": "local"`。
+- **修复 Xray Reality 路由标签不匹配**：`07_VLESS_vision_reality_inbounds.json` 中 `inboundTag` 由 `dokodemo-in` 修正为实际的 `dokodemo-in-VLESSReality`。
+- **修复 `initRealityMldsa65()` 空值报错**：`[ "$length" -gt 3500 ]` 增加数字校验防止空值报 `integer expression expected`。
+- **清理残留死代码与小隐患**：移除 `showAccounts()` 中已删除的 `10_naive_inbounds.json` 与 `11_VMess_HTTPUpgrade_inbounds.json` 分支；修复 `allowPort()` 中 `firewall-cmd` 的 `grep -qw` 标点边界误判；`renewalTLS()` 改用跨 GNU/BusyBox 的 `stat -c %Y`；为 14 处 `rm` 补齐 `-f`；将 `shell/init_tls.sh` 的 `curl | sh` 改为先下载校验脚本头再执行。
 
 ### `v3.6.2-lite` 菜单 / 端口 / 证书 / 订阅 / 终端兼容全面修复
 - **退格键乱码彻底修复**：移除开头强行覆盖终端按键的 `stty erase '\177'`（该行会破坏 FinalShell / PuTTY / Xshell 等发送 `^H` 的终端），并将全部交互 `read -r -p` 升级为 `read -r -e -p`（启用 GNU Readline，同时兼容 `^H`、`^?`、方向键和中文 UTF-8 退格），并按需自动补充 UTF-8 `LANG`。

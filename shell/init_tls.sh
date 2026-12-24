@@ -88,7 +88,9 @@ installTools(){
     if [[ -z `find ~/.acme.sh/ -name "acme.sh"` ]]
     then
         echoColor yellow "\nacme.sh未安装，安装中\n"
-        curl -s https://get.acme.sh | sh >/dev/null
+        curl -fsSL https://get.acme.sh -o /tmp/acme.sh.install.tmp >/dev/null
+        head -1 /tmp/acme.sh.install.tmp | grep -q "^#!/" && sh /tmp/acme.sh.install.tmp >/dev/null
+        rm -f /tmp/acme.sh.install.tmp
         echoColor green "acme.sh安装完毕\n"
     else
         echoColor green "acme.sh已安装\n"
