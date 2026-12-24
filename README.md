@@ -7,7 +7,7 @@
 
 精简五协议 VPS 一键代理脚本：**彻底移除 Nginx 运行时依赖**，只保留当下最稳、客户端兼容性最好的 5 个主力协议（含支持 Cloudflare 小黄云 / 优选 IP 的 `VMess+TLS+WS`）。
 
-## 支持协议（`v3.6.1-lite`）
+## 支持协议（`v3.6.2-lite`）
 
 | 核心 | 支持协议 | 是否需要域名/证书 | 是否需要 Nginx |
 |------|----------|-------------------|----------------|
@@ -31,7 +31,24 @@ wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/
 wget -P /root -N "https://raw.githubusercontent.com/kzb12580/v2ray-agent/master/shell/docker_reality.sh" && chmod 700 /root/docker_reality.sh && /root/docker_reality.sh
 ```
 
-## 本次审查与优化（`v3.6.0-lite` / `v3.6.1-lite`）
+## 本次审查与优化（`v3.6.0-lite` ～ `v3.6.2-lite`）
+
+### `v3.6.2-lite` 菜单 / 端口 / 证书 / 订阅 / 终端兼容全面修复
+- **退格键乱码彻底修复**：移除开头强行覆盖终端按键的 `stty erase '\177'`（该行会破坏 FinalShell / PuTTY / Xshell 等发送 `^H` 的终端），并将全部交互 `read -r -p` 升级为 `read -r -e -p`（启用 GNU Readline，同时兼容 `^H`、`^?`、方向键和中文 UTF-8 退格），并按需自动补充 UTF-8 `LANG`。
+- **端口生成与防火墙修复**：
+  - `_gen_unique_port()` 改为同时检测 **TCP + UDP** 监听端口（含 `netstat` 回退与精确端口边界匹配），防止和 Hysteria2 / TUIC 等 UDP 协议冲突；
+  - 修复 `initHysteriaPort()`、`initTuicPort()`、`initXrayRealityPort()` 输入非法端口时未清空变量导致的**无限递归死循环**，全部改为 `while` 循环 + `_gen_unique_port()` 自动避冲突；
+  - 修复 `allowPort()` 中 `ufw` / `iptables` 子串误匹配（如 `208` 误匹配 `2087/tcp`）。
+- **域名解析与证书申请修复**：
+  - **重大 Bug**：修复 `checkDomainResolution()` 把三级/多级子域名截断成根域名去查询的问题（如 `node.example.com` 被错查为 `example.com`），改为查完整子域名并支持 `dig` / `getent` / `nslookup` 回退及多 A/AAAA 记录匹配；
+  - `installTLS()` 改为先选证书模式（DNS API / standalone），仅在 80 端口 standalone 模式下校验直连 IP，并按当前域名精确检查自身证书（避免旧域名状态误跳过）；
+  - `releasePort80()` 改用 `ss`/`lsof` 列出占用进程并**询问确认后再停止**，避免误杀线上 Caddy/Nginx/Docker；
+  - `renewalTLS()` 补齐通配符证书 `--installcert` 分支、WARP 自动暂停/恢复与空 `certFile` 保护；`installCronTLS()` 兼容空 crontab；
+  - 修复 `readAcmeTLS()` 未重置 `installedDNSAPIStatus` 与空域名通配符误判问题。
+- **配置域名证书后自动升级/更新 HTTPS 订阅**：
+  - 修复 `readNginxSubscribe()` 多行 `listen` 解析成两行损坏端口的 Bug；
+  - 新增 `_findValidTLSDomain()`、`_writeSubscribeNginxConf()`（`nginx -t` 校验失败自动回滚）与 `autoUpgradeSubscribeTLS()`：后续无论何时申请/续期了域名证书，**订阅服务都会自动复用该域名证书升级为 HTTPS**（不再卡在旧 HTTP 或旧域名订阅）。
+- **管理菜单稳健性**：`manageHysteria()` / `manageTuic()` 进入前自动刷新配置状态；主菜单增加无效选项提示。
 
 ### 严重 Bug 修复
 - **行尾格式**：将全部 7 个 `.sh` 脚本由 Windows `CRLF` 转为标准 Unix `LF`，并新增 `.gitattributes` 防止以后再次损坏（原版在 Linux 上会直接报错 `/usr/bin/env: 'bash\r': No such file or directory`）。

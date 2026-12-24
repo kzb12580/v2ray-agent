@@ -12,7 +12,10 @@ V2RAY_AGENT_BASE="/etc/v2ray-agent"
 
 # 修复退格键在部分终端显示异常字符的问题
 if [ -t 0 ]; then
-    stty erase "$(printf '\177')" 2>/dev/null || stty erase "$(printf '\010')" 2>/dev/null
+    # 不强行覆盖终端 stty erase（FinalShell/PuTTY/Xshell 常发送 ^H），改为在 read 中启用 GNU Readline (-e) 统一兼容 ^H / ^? 与中文退格
+if [[ -z "${LANG:-}" ]] && locale -a 2>/dev/null | grep -qiE '^C\.utf-?8$|^en_US\.utf-?8$'; then
+    export LANG="$(locale -a 2>/dev/null | grep -iE '^C\.utf-?8$|^en_US\.utf-?8$' | head -n1)"
+fi
 fi
 
 echoContent() {
@@ -357,19 +360,26 @@ initVar() {
 
 # 读取tls证书详情
 readAcmeTLS() {
-    local readAcmeDomain=
-    if [[ -n "${currentHost}" ]]; then
+    installedDNSAPIStatus=false
+    local readAcmeDomain=""
+    if [[ -n "${domain}" ]]; then
+        readAcmeDomain="${domain}"
+    elif [[ -n "${currentHost}" ]]; then
         readAcmeDomain="${currentHost}"
     fi
 
-    if [[ -n "${domain}" ]]; then
-        readAcmeDomain="${domain}"
+    if [[ -z "${readAcmeDomain}" ]]; then
+        dnsTLSDomain=""
+        return 0
     fi
 
-    dnsTLSDomain=$(echo "${readAcmeDomain}" | awk -F "." '{$1="";print $0}' | sed 's/^[[:space:]]*//' | sed 's/ /./g')
-    local acmeDir=$(echo "$HOME/.acme.sh/"*".${dnsTLSDomain}_ecc" 2>/dev/null)
-    if [[ -d "${acmeDir}" && -f "${acmeDir}/.${dnsTLSDomain}.key" && -f "${acmeDir}/.${dnsTLSDomain}.cer" ]]; then
-        installedDNSAPIStatus=true
+    dnsTLSDomain=$(echo "${readAcmeDomain}" | awk -F "." '{if (NF > 2) {$1=""; print $0} else {print $0}}' | sed 's/^[[:space:]]*//' | sed 's/ /./g')
+    if [[ -n "${dnsTLSDomain}" ]]; then
+        local _acmeHit
+        _acmeHit=$(find "$HOME/.acme.sh" -maxdepth 2 -name "*.${dnsTLSDomain}.cer" -size +0c 2>/dev/null | head -n1)
+        if [[ -n "${_acmeHit}" ]]; then
+            installedDNSAPIStatus=true
+        fi
     fi
 }
 
@@ -387,20 +397,20 @@ readCustomPort() {
 # 读取nginx订阅端口
 readNginxSubscribe() {
     subscribeType="https"
+    subscribePort=""
+    subscribeDomain=""
     if [[ -f "${nginxConfigPath}subscribe.conf" ]]; then
-        if grep -q "sing-box" "${nginxConfigPath}subscribe.conf"; then
-            subscribePort=$(grep "listen" "${nginxConfigPath}subscribe.conf" | awk '{print $2}')
-            subscribeDomain=$(grep "server_name" "${nginxConfigPath}subscribe.conf" | awk '{print $2}')
-            subscribeDomain=${subscribeDomain//;/}
-            if [[ -n "${currentHost}" && "${subscribeDomain}" != "${currentHost}" ]]; then
-                subscribePort=
-                subscribeType=
-            else
-                if ! grep "listen" "${nginxConfigPath}subscribe.conf" | grep -q "ssl"; then
-                    subscribeType="http"
-                fi
+        if grep -qE "v2ray-agent|/s/\(" "${nginxConfigPath}subscribe.conf"; then
+            subscribePort=$(grep -m1 -E '^[[:space:]]*listen[[:space:]]+[0-9]+' "${nginxConfigPath}subscribe.conf" | sed -E 's/.*listen[[:space:]]+([0-9]+).*/\1/')
+            if [[ -z "${subscribePort}" ]]; then
+                subscribePort=$(grep -m1 -E '^[[:space:]]*listen[[:space:]]+\[::\]:[0-9]+' "${nginxConfigPath}subscribe.conf" | sed -E 's/.*\[::\]:([0-9]+).*/\1/')
             fi
-
+            subscribeDomain=$(grep -m1 -E '^[[:space:]]*server_name[[:space:]]+' "${nginxConfigPath}subscribe.conf" | awk '{print $2}' | tr -d ';' || true)
+            if grep -qE '^[[:space:]]*listen[[:space:]].*\bssl\b' "${nginxConfigPath}subscribe.conf"; then
+                subscribeType="https"
+            else
+                subscribeType="http"
+            fi
         fi
     fi
 }
@@ -625,7 +635,7 @@ checkBTPanel() {
 
                 find /www/server/panel/vhost/cert/*/fullchain.pem | awk -F "[/]" '{print $7}' | awk '{print NR""":"$0}'
 
-                read -r -p "请输入编号选择:" selectBTDomain
+                read -r -e -p "请输入编号选择:" selectBTDomain
             else
                 selectBTDomain=$(find /www/server/panel/vhost/cert/*/fullchain.pem | awk -F "[/]" '{print $7}' | awk '{print NR""":"$0}' | grep "${currentHost}" | cut -d ":" -f 1)
             fi
@@ -668,7 +678,7 @@ check1Panel() {
 
                 find /opt/1panel/apps/openresty/openresty/www/sites/*/ssl/fullchain.pem | awk -F "[/]" '{print $9}' | awk '{print NR""":"$0}'
 
-                read -r -p "请输入编号选择:" selectBTDomain
+                read -r -e -p "请输入编号选择:" selectBTDomain
             else
                 selectBTDomain=$(find /opt/1panel/apps/openresty/openresty/www/sites/*/ssl/fullchain.pem | awk -F "[/]" '{print $9}' | awk '{print NR""":"$0}' | grep "${currentHost}" | cut -d ":" -f 1)
             fi
@@ -705,7 +715,7 @@ allowPort() {
     # 如果防火墙启动状态则添加相应的开放端口
     if command -v dpkg >/dev/null 2>&1 && dpkg -l | grep -q "^[[:space:]]*ii[[:space:]]\+ufw"; then
         if ufw status | grep -q "Status: active"; then
-            if ! ufw status | grep -q "$1/${type}"; then
+            if ! ufw status | grep -qE "^${1}/${type}[[:space:]]"; then
                 sudo ufw allow "$1/${type}"
                 checkUFWAllowPort "$1"
             fi
@@ -727,14 +737,14 @@ allowPort() {
         fi
     elif rc-update show 2>/dev/null | grep -q ufw; then
         if ufw status | grep -q "Status: active"; then
-            if ! ufw status | grep -q "$1/${type}"; then
+            if ! ufw status | grep -qE "^${1}/${type}[[:space:]]"; then
                 sudo ufw allow "$1/${type}"
                 checkUFWAllowPort "$1"
             fi
         fi
     elif dpkg -l | grep -q "^[[:space:]]*ii[[:space:]]\+netfilter-persistent" && systemctl status netfilter-persistent 2>/dev/null | grep -q "active (exited)"; then
         local updateFirewalldStatus=
-        if ! iptables -L | grep -q "$1/${type}(va)"; then
+        if ! iptables -L INPUT -n | grep -qF "allow $1/${type}(va)"; then
             updateFirewalldStatus=true
             # 首次操作前备份iptables规则
             if [[ ! -f "${V2RAY_AGENT_BASE}/backup_iptables_rules.bak" ]]; then
@@ -808,7 +818,7 @@ readSingBoxConfig() {
 # 读取上次安装的配置
 readLastInstallationConfig() {
     if [[ -n "${configPath}" ]]; then
-        read -r -p "读取到上次安装的配置，是否使用 ？[y/n]:" lastInstallationConfigStatus
+        read -r -e -p "读取到上次安装的配置，是否使用 ？[y/n]:" lastInstallationConfigStatus
         if [[ "${lastInstallationConfigStatus}" == "y" ]]; then
             lastInstallationConfig=true
         fi
@@ -1483,21 +1493,21 @@ initTLSNginxConfig() {
     echoContent skyBlue "\n进度  $1/${totalProgress} : 配置TLS证书域名（standalone/DNS模式，无需Nginx）"
     if [[ -n "${currentHost}" && -z "${lastInstallationConfig}" ]]; then
         echo
-        read -r -p "读取到上次安装记录，是否使用上次安装时的域名 ？[y/n]:" historyDomainStatus
+        read -r -e -p "读取到上次安装记录，是否使用上次安装时的域名 ？[y/n]:" historyDomainStatus
         if [[ "${historyDomainStatus}" == "y" ]]; then
             domain=${currentHost}
             echoContent yellow "\n ---> 域名: ${domain}"
         else
             echo
             echoContent yellow "请输入要配置的域名 例: www.v2ray-agent.com --->"
-            read -r -p "域名:" domain
+            read -r -e -p "域名:" domain
         fi
     elif [[ -n "${currentHost}" && -n "${lastInstallationConfig}" ]]; then
         domain=${currentHost}
     else
         echo
         echoContent yellow "请输入要配置的域名 例: www.v2ray-agent.com --->"
-        read -r -p "域名:" domain
+        read -r -e -p "域名:" domain
     fi
 
     if [[ -z ${domain} ]]; then
@@ -1719,7 +1729,7 @@ checkIP() {
 # 自定义email
 customSSLEmail() {
     if echo "$1" | grep -q "validate email"; then
-        read -r -p "是否重新输入邮箱地址[y/n]:" sslEmailStatus
+        read -r -e -p "是否重新输入邮箱地址[y/n]:" sslEmailStatus
         if [[ "${sslEmailStatus}" == "y" ]]; then
             sed '/ACCOUNT_EMAIL/d' /root/.acme.sh/account.conf >/root/.acme.sh/account.conf_tmp && mv /root/.acme.sh/account.conf_tmp /root/.acme.sh/account.conf
         else
@@ -1729,7 +1739,7 @@ customSSLEmail() {
 
     if [[ -d "/root/.acme.sh" && -f "/root/.acme.sh/account.conf" ]]; then
         if ! grep -q "ACCOUNT_EMAIL" <"/root/.acme.sh/account.conf" && ! echo "${sslType}" | grep -q "letsencrypt"; then
-            read -r -p "请输入注册邮箱（回车跳过则自动生成虚拟邮箱）:" sslEmail
+            read -r -e -p "请输入注册邮箱（回车跳过则自动生成虚拟邮箱）:" sslEmail
             if [[ -z "${sslEmail}" ]]; then
                 sslEmail="$(date +%s%N | md5sum | cut -c 1-6)@gmail.com"
                 echoContent yellow " ---> 自动生成虚拟邮箱: ${sslEmail}"
@@ -1787,28 +1797,42 @@ checkDomainResolution() {
         return 1
     fi
 
-    # 提取主域名用于DNS查询（支持二级/三级域名）
-    local queryDomain="$1"
-    local domainPartCount
-    domainPartCount=$(echo "$1" | awk -F '.' '{print NF}')
-    # 三级域名以上只查询根域名
-    if [[ ${domainPartCount} -gt 2 ]]; then
-        queryDomain=$(echo "$1" | awk -F '.' '{print $(NF-1)"."$NF}')
+    # 查询完整域名/子域名（仅去掉通配符前缀 *.），避免误查根域名导致三级域名校验失败
+    local queryDomain="${1#\*.}"
+    local allIPs=""
+    if command -v dig >/dev/null 2>&1; then
+        allIPs=$(dig @8.8.8.8 +time=2 +tries=2 +short A "${queryDomain}" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$')
+        if [[ -z "${allIPs}" ]]; then
+            allIPs=$(dig @8.8.8.8 +time=2 +tries=2 +short AAAA "${queryDomain}" 2>/dev/null | grep -E ':')
+        fi
+    fi
+    if [[ -z "${allIPs}" ]] && command -v getent >/dev/null 2>&1; then
+        allIPs=$(getent ahosts "${queryDomain}" 2>/dev/null | awk '{print $1}' | sort -u)
+    fi
+    if [[ -z "${allIPs}" ]] && command -v nslookup >/dev/null 2>&1; then
+        allIPs=$(nslookup "${queryDomain}" 8.8.8.8 2>/dev/null | awk '/^Address: / {print $2}' | grep -v '^8\.8\.8\.8$')
     fi
 
-    domainIP=$(dig @8.8.8.8 +time=2 +short "${queryDomain}" 2>/dev/null | grep -m1 '^[0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+$')
-    if [[ -z "${domainIP}" ]]; then
-        domainIP=$(dig @2001:4860:4860::8888 +time=2 aaaa +short "${queryDomain}" 2>/dev/null | grep -m1 ':')
-    fi
-
-    if [[ -z "${domainIP}" ]]; then
-        echoContent red " ---> 域名 $1 未解析到任何IP"
-        echoContent yellow " ---> 请检查域名DNS解析是否已完成"
+    domainIP=$(echo "${allIPs}" | head -n1)
+    if [[ -z "${allIPs}" ]]; then
+        echoContent red " ---> 域名 ${queryDomain} 未解析到任何IP"
+        echoContent yellow " ---> 请检查域名DNS解析是否已完成（若使用DNS API申请通配符证书可继续）"
         return 1
     fi
 
-    if { [[ -n "${v4}" ]] && [[ "${domainIP}" == "${v4}" ]]; } || { [[ -n "${v6}" ]] && [[ "${domainIP}" == "${v6}" ]]; }; then
-        echoContent green " ---> 域名解析IP(${domainIP})与VPS IP匹配"
+    local matchedIP=""
+    while read -r _ip; do
+        if [[ -z "${_ip}" ]]; then
+            continue
+        fi
+        if { [[ -n "${v4}" ]] && [[ "${_ip}" == "${v4}" ]]; } || { [[ -n "${v6}" ]] && [[ "${_ip}" == "${v6}" ]]; }; then
+            matchedIP="${_ip}"
+            break
+        fi
+    done <<<"${allIPs}"
+
+    if [[ -n "${matchedIP}" ]]; then
+        echoContent green " ---> 域名解析IP(${matchedIP})与VPS IP匹配"
         return 0
     else
         echoContent red " ---> 域名解析IP(${domainIP})与VPS IP不匹配"
@@ -1849,12 +1873,30 @@ warpAutoRestore() {
 
 # 80端口自动释放
 releasePort80() {
-    if [[ -n $(lsof -i :80 2>/dev/null | grep -v "PID") ]]; then
-        echoContent yellow " ---> 检测到80端口被占用，自动释放中"
-        lsof -i :80 | grep -v "PID" | awk '{print $2}' | xargs -r kill -9 >/dev/null 2>&1
-        sleep 1
-        if [[ -n $(lsof -i :80 2>/dev/null | grep -v "PID") ]]; then
-            echoContent red " ---> 80端口释放失败，请手动停止占用80端口的进程"
+    local occInfo=""
+    local occPids=""
+    if command -v ss >/dev/null 2>&1; then
+        occInfo=$(ss -tlnp 2>/dev/null | awk '$4 ~ /[:.]80$/ {print}')
+        occPids=$(echo "${occInfo}" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u)
+    elif command -v lsof >/dev/null 2>&1; then
+        occInfo=$(lsof -nP -iTCP:80 -sTCP:LISTEN 2>/dev/null | tail -n +2)
+        occPids=$(echo "${occInfo}" | awk '{print $2}' | sort -u)
+    fi
+    if [[ -n "${occInfo}" ]]; then
+        echoContent yellow " ---> 检测到 80 端口正在被以下进程占用："
+        echo "${occInfo}"
+        local _stop80=""
+        read -r -e -p "是否停止上述进程以释放 80 端口用于申请证书？[y/n]:" _stop80
+        if [[ "${_stop80}" != "y" ]]; then
+            echoContent yellow " ---> 已保留现有 80 端口服务，可改用 DNS API 模式申请证书"
+            return 1
+        fi
+        if [[ -n "${occPids}" ]]; then
+            echo "${occPids}" | xargs -r kill -15 >/dev/null 2>&1
+            sleep 2
+        fi
+        if command -v ss >/dev/null 2>&1 && ss -tln 2>/dev/null | awk '$4 ~ /[:.]80$/ {found=1} END {exit !found}'; then
+            echoContent red " ---> 80端口仍被占用，请先手动停止对应服务（如 nginx/caddy/docker 容器）"
             return 1
         fi
         echoContent green " ---> 80端口已释放"
@@ -1864,14 +1906,14 @@ releasePort80() {
 
 # DNS API申请证书 — 支持 Cloudflare / Aliyun / DNSPod
 switchDNSAPI() {
-    read -r -p "是否使用DNS API申请证书[支持NAT/内网]？[y/n]:" dnsAPIStatus
+    read -r -e -p "是否使用DNS API申请证书[支持NAT/内网]？[y/n]:" dnsAPIStatus
     if [[ "${dnsAPIStatus}" == "y" ]]; then
         echoContent red "\n=============================================================="
         echoContent yellow "1.Cloudflare[默认]"
         echoContent yellow "2.阿里云Aliyun"
         echoContent yellow "3.腾讯云DNSPod"
         echoContent red "=============================================================="
-        read -r -p "请选择[回车]使用默认:" selectDNSAPIType
+        read -r -e -p "请选择[回车]使用默认:" selectDNSAPIType
         case ${selectDNSAPIType} in
         1)
             dnsAPIType="cloudflare"
@@ -1894,7 +1936,7 @@ switchDNSAPI() {
 initDNSAPIConfig() {
     if [[ "$1" == "cloudflare" ]]; then
         echoContent yellow "\n CF_Token参考配置教程：https://www.v2ray-agent.com/archives/1701160377972\n"
-        read -r -p "请输入API Token:" cfAPIToken
+        read -r -e -p "请输入API Token:" cfAPIToken
         if [[ -z "${cfAPIToken}" ]]; then
             echoContent red " ---> 输入为空，请重新输入"
             initDNSAPIConfig "$1"
@@ -1904,11 +1946,11 @@ initDNSAPIConfig() {
                 echoContent green " ---> 不支持此域名申请通配符证书，建议使用此格式[xx.xx.xx]"
                 exit 0
             fi
-            read -r -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
+            read -r -e -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
         fi
     elif [[ "$1" == "aliyun" ]]; then
-        read -r -p "请输入Ali Key:" aliKey
-        read -r -p "请输入Ali Secret:" aliSecret
+        read -r -e -p "请输入Ali Key:" aliKey
+        read -r -e -p "请输入Ali Secret:" aliSecret
         if [[ -z "${aliKey}" || -z "${aliSecret}" ]]; then
             echoContent red " ---> 输入为空，请重新输入"
             initDNSAPIConfig "$1"
@@ -1918,12 +1960,12 @@ initDNSAPIConfig() {
                 echoContent green " ---> 不支持此域名申请通配符证书，建议使用此格式[xx.xx.xx]"
                 exit 0
             fi
-            read -r -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
+            read -r -e -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
         fi
     elif [[ "$1" == "dnspod" ]]; then
         echoContent yellow "\n DNSPod参考：https://console.dnspod.cn/account/token\n"
-        read -r -p "请输入DNSPod DP_Id:" dpId
-        read -r -p "请输入DNSPod DP_Key:" dpKey
+        read -r -e -p "请输入DNSPod DP_Id:" dpId
+        read -r -e -p "请输入DNSPod DP_Key:" dpKey
         if [[ -z "${dpId}" || -z "${dpKey}" ]]; then
             echoContent red " ---> 输入为空，请重新输入"
             initDNSAPIConfig "$1"
@@ -1933,7 +1975,7 @@ initDNSAPIConfig() {
                 echoContent green " ---> 不支持此域名申请通配符证书，建议使用此格式[xx.xx.xx]"
                 exit 0
             fi
-            read -r -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
+            read -r -e -p "是否使用*.${dnsTLSDomain}进行API申请通配符证书？[y/n]:" dnsAPIWildcard
         fi
     fi
 }
@@ -1946,7 +1988,7 @@ switchSSLType() {
         echoContent yellow "2.zerossl"
         echoContent yellow "3.buypass[不支持DNS申请]"
         echoContent red "=============================================================="
-        read -r -p "请选择[回车]使用默认:" selectSSLType
+        read -r -e -p "请选择[回车]使用默认:" selectSSLType
         case ${selectSSLType} in
         1)
             sslType="letsencrypt"
@@ -2052,7 +2094,7 @@ uninstallCertificate() {
     bash "$HOME/.acme.sh/acme.sh" --list 2>/dev/null
 
     echo
-    read -r -p "确认卸载所有证书并删除acme.sh？[y/n]:" confirmUninstall
+    read -r -e -p "确认卸载所有证书并删除acme.sh？[y/n]:" confirmUninstall
     if [[ "${confirmUninstall}" != "y" ]]; then
         echoContent yellow " ---> 已取消"
         return
@@ -2127,18 +2169,15 @@ installTLS() {
     # WARP 自动处理（避免IP判断干扰）
     warpAutoHandle
 
-    # 域名解析验证
-    if ! checkDomainResolution "${tlsDomain}"; then
-        echoContent yellow " ---> 域名解析验证未通过，是否继续？[y/n]"
-        read -r -p "请选择:" continueStatus
-        if [[ "${continueStatus}" != "y" ]]; then
-            warpAutoRestore
-            exit 0
-        fi
+    # 检查是否已存在该域名自己的有效证书（避免旧域名状态误判跳过新域名申请）
+    local _hasOwnCert=false
+    if [[ -s "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" && -s "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" ]] || \
+       [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -s "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -s "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]]; then
+        _hasOwnCert=true
     fi
 
     # 安装tls
-    if [[ -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt" && -f "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.key" && -n $(cat "${V2RAY_AGENT_BASE}/tls/${tlsDomain}.crt") ]] || [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]] || [[ "${installedDNSAPIStatus}" == "true" ]]; then
+    if [[ "${_hasOwnCert}" == "true" ]]; then
         echoContent green " ---> 检测到证书"
         renewalTLS
 
@@ -2153,7 +2192,7 @@ installTLS() {
             if [[ -d "$HOME/.acme.sh/${tlsDomain}_ecc" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" && -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" ]] || [[ "${installedDNSAPIStatus}" == "true" ]]; then
                 if [[ -z "${lastInstallationConfig}" ]]; then
                     echoContent yellow " ---> 如未过期或者自定义证书请选择[n]\n"
-                    read -r -p "是否重新安装？[y/n]:" reInstallStatus
+                    read -r -e -p "是否重新安装？[y/n]:" reInstallStatus
                     if [[ "${reInstallStatus}" == "y" ]]; then
                         rm -rf ${V2RAY_AGENT_BASE}/tls/*
                         warpAutoRestore
@@ -2167,9 +2206,17 @@ installTLS() {
     elif [[ -d "$HOME/.acme.sh" ]] && [[ ! -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.cer" || ! -f "$HOME/.acme.sh/${tlsDomain}_ecc/${tlsDomain}.key" ]]; then
         switchDNSAPI
         if [[ -z "${dnsAPIType}" ]]; then
+            # 仅在 80 端口 standalone 模式下校验域名 IP 是否直指本机
+            if ! checkDomainResolution "${tlsDomain}"; then
+                echoContent yellow " ---> 域名解析验证未通过，是否继续？[y/n]"
+                read -r -e -p "请选择:" continueStatus
+                if [[ "${continueStatus}" != "y" ]]; then
+                    warpAutoRestore
+                    return 1
+                fi
+            fi
             echoContent yellow "\n ---> 不采用API申请证书"
             echoContent green " ---> 安装TLS证书，需要依赖80端口"
-            # 自动释放80端口
             releasePort80 || { warpAutoRestore; return 1; }
             allowPort 80
         fi
@@ -2231,8 +2278,11 @@ installTLS() {
         # 设置证书自动续期
         setupCertRenewalCron
 
+        installTLSCount=0
         echoContent green " ---> TLS生成成功"
         verifyCertificate
+        # 若已有订阅配置，自动使用新证书升级为 HTTPS 订阅
+        autoUpgradeSubscribeTLS "${tlsDomain}"
     else
         echoContent yellow " ---> 未安装acme.sh"
         warpAutoRestore
@@ -2264,7 +2314,7 @@ randomPathFunction() {
 
     if [[ -n "${currentPath}" && -z "${lastInstallationConfig}" ]]; then
         echo
-        read -r -p "读取到上次安装记录，是否使用上次安装时的path路径 ？[y/n]:" historyPathStatus
+        read -r -e -p "读取到上次安装记录，是否使用上次安装时的path路径 ？[y/n]:" historyPathStatus
         echo
     elif [[ -n "${currentPath}" && -n "${lastInstallationConfig}" ]]; then
         historyPathStatus="y"
@@ -2302,7 +2352,7 @@ nginxBlog() {
     if [[ -d "${nginxStaticPath}" && -f "${nginxStaticPath}/check" ]]; then
         echo
         if [[ -z "${lastInstallationConfig}" ]]; then
-            read -r -p "检测到安装伪装站点，是否需要重新安装[y/n]:" nginxBlogInstallStatus
+            read -r -e -p "检测到安装伪装站点，是否需要重新安装[y/n]:" nginxBlogInstallStatus
         else
             nginxBlogInstallStatus="n"
         fi
@@ -2405,7 +2455,7 @@ handleNginx() {
 installCronTLS() {
     if [[ -z "${btDomain}" ]]; then
         echoContent skyBlue "\n进度 $1/${totalProgress} : 添加定时维护证书"
-        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab -l 2>/dev/null >${V2RAY_AGENT_BASE}/backup_crontab.cron || true
         local historyCrontab
         historyCrontab=$(sed '/v2ray-agent/d;/acme.sh/d' ${V2RAY_AGENT_BASE}/backup_crontab.cron)
         echo "${historyCrontab}" >${V2RAY_AGENT_BASE}/backup_crontab.cron
@@ -2422,7 +2472,7 @@ installCronUpdateGeo() {
             exit 0
         fi
         echoContent skyBlue "\n进度 1/1 : 添加定时更新geo文件"
-        crontab -l >${V2RAY_AGENT_BASE}/backup_crontab.cron
+        crontab -l 2>/dev/null >${V2RAY_AGENT_BASE}/backup_crontab.cron || true
         echo "35 1 * * * /bin/bash ${V2RAY_AGENT_BASE}/install.sh UpdateGeo >> ${V2RAY_AGENT_BASE}/crontab_tls.log 2>&1" >>${V2RAY_AGENT_BASE}/backup_crontab.cron
         crontab ${V2RAY_AGENT_BASE}/backup_crontab.cron
         echoContent green "\n ---> 添加定时更新geo文件成功"
@@ -2450,12 +2500,17 @@ renewalTLS() {
     if [[ -d "$HOME/.acme.sh/${domain}_ecc" && -f "$HOME/.acme.sh/${domain}_ecc/${domain}.key" && -f "$HOME/.acme.sh/${domain}_ecc/${domain}.cer" ]] || [[ "${installedDNSAPIStatus}" == "true" ]]; then
         modifyTime=
 
+        local certFile=""
         if [[ "${installedDNSAPIStatus}" == "true" ]]; then
-            local certFile=$(echo "$HOME/.acme.sh/"*".${dnsTLSDomain}_ecc/"*".${dnsTLSDomain}.cer" 2>/dev/null)
-            modifyTime=$(stat --format=%z "${certFile}")
+            certFile=$(find "$HOME/.acme.sh" -maxdepth 2 -name "*.${dnsTLSDomain}.cer" 2>/dev/null | head -n1)
         else
-            modifyTime=$(stat --format=%z "$HOME/.acme.sh/${domain}_ecc/${domain}.cer")
+            certFile="$HOME/.acme.sh/${domain}_ecc/${domain}.cer"
         fi
+        if [[ -z "${certFile}" || ! -f "${certFile}" ]]; then
+            echoContent yellow " ---> 未找到可续期的 acme 证书文件，跳过自动续期"
+            return 0
+        fi
+        modifyTime=$(stat --format=%z "${certFile}")
 
         modifyTime=$(date +%s -d "${modifyTime}")
         currentTime=$(date +%s)
@@ -2476,6 +2531,7 @@ renewalTLS() {
 
         if [[ ${remainingDays} -le 1 ]]; then
             echoContent yellow " ---> 重新生成证书"
+            warpAutoHandle
             handleNginx stop
 
             if [[ "${coreInstallType}" == "1" ]]; then
@@ -2485,9 +2541,15 @@ renewalTLS() {
             fi
 
             sudo "$HOME/.acme.sh/acme.sh" --cron --home "$HOME/.acme.sh"
-            sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath ${V2RAY_AGENT_BASE}/tls/"${domain}.crt" --keypath ${V2RAY_AGENT_BASE}/tls/"${domain}.key" --ecc
+            if [[ "${installedDNSAPIStatus}" == "true" && -n "${dnsTLSDomain}" ]]; then
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "*.${dnsTLSDomain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${domain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${domain}.key" --ecc
+            else
+                sudo "$HOME/.acme.sh/acme.sh" --installcert -d "${domain}" --fullchainpath "${V2RAY_AGENT_BASE}/tls/${domain}.crt" --keypath "${V2RAY_AGENT_BASE}/tls/${domain}.key" --ecc
+            fi
+            autoUpgradeSubscribeTLS "${domain}"
             reloadCore
             handleNginx start
+            warpAutoRestore
         else
             echoContent green " ---> 证书有效"
         fi
@@ -2529,7 +2591,7 @@ installSingBox() {
             echoContent yellow " ---> 可能原因: 网络不通、GitHub被墙、磁盘空间不足"
             echoContent yellow " ---> 请检查: curl -I https://github.com/SagerNet/sing-box/releases"
             echoContent yellow " ---> 日志: ${V2RAY_AGENT_BASE}/install.log"
-            read -r -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
+            read -r -e -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
             if [[ "${downloadStatus}" == "y" ]]; then
                 installSingBox "$1" "$((_singBoxRetryDepth + 1))"
             fi
@@ -2545,7 +2607,7 @@ installSingBox() {
                     echoContent red " ---> 期望: ${expectedSha256}"
                     echoContent red " ---> 实际: ${actualSha256}"
                     rm -f "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
-                    read -r -p "是否重新下载？[y/n]" downloadStatus
+                    read -r -e -p "是否重新下载？[y/n]" downloadStatus
                     if [[ "${downloadStatus}" == "y" ]]; then
                         installSingBox "$1" "$((_singBoxRetryDepth + 1))"
                     fi
@@ -2554,7 +2616,7 @@ installSingBox() {
                 echoContent green " ---> SHA256校验通过 ✓"
             else
                 echoContent yellow " ---> 警告: 未获取到校验信息（可能是网络问题），无法验证文件完整性"
-                read -r -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
+                read -r -e -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
                 if [[ "${skipVerifyStatus}" != "y" ]]; then
                     echoContent red " ---> 安装中止，请检查网络后重试"
                     rm -f "${V2RAY_AGENT_BASE}/sing-box/sing-box-${version/v/}${singBoxCoreCPUVendor}.tar.gz"
@@ -2576,7 +2638,7 @@ installSingBox() {
         echoContent green " ---> 最新版本:${version}"
 
         if [[ -z "${lastInstallationConfig}" ]]; then
-            read -r -p "是否更新、升级？[y/n]:" reInstallSingBoxStatus
+            read -r -e -p "是否更新、升级？[y/n]:" reInstallSingBoxStatus
             if [[ "${reInstallSingBoxStatus}" == "y" ]]; then
                 rm -f ${V2RAY_AGENT_BASE}/sing-box/sing-box
                 installSingBox "$1" "$((_singBoxRetryDepth + 1))"
@@ -2628,7 +2690,7 @@ installXray() {
             echoContent yellow " ---> 可能原因: 网络不通、GitHub被墙、磁盘空间不足"
             echoContent yellow " ---> 请检查: curl -I https://github.com/XTLS/Xray-core/releases"
             echoContent yellow " ---> 日志: ${V2RAY_AGENT_BASE}/install.log"
-            read -r -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
+            read -r -e -p "核心下载失败，请重新尝试安装，是否重新尝试？[y/n]" downloadStatus
             if [[ "${downloadStatus}" == "y" ]]; then
                 installXray "$1" "" "$((_xrayRetryDepth + 1))"
             fi
@@ -2647,7 +2709,7 @@ installXray() {
                     echoContent red " ---> 期望: ${expectedSha256}"
                     echoContent red " ---> 实际: ${actualSha256}"
                     rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
-                    read -r -p "是否重新下载？[y/n]" downloadStatus
+                    read -r -e -p "是否重新下载？[y/n]" downloadStatus
                     if [[ "${downloadStatus}" == "y" ]]; then
                         installXray "$1" "$2" "$((_xrayRetryDepth + 1))"
                     fi
@@ -2656,7 +2718,7 @@ installXray() {
                 echoContent green " ---> SHA256校验通过 ✓"
             else
                 echoContent yellow " ---> 警告: 未获取到校验信息（可能是网络问题），无法验证文件完整性"
-                read -r -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
+                read -r -e -p "是否跳过校验继续安装？[y/n]（不推荐）:" skipVerifyStatus
                 if [[ "${skipVerifyStatus}" != "y" ]]; then
                     echoContent red " ---> 安装中止，请检查网络后重试"
                     rm -f "${V2RAY_AGENT_BASE}/xray/${xrayCoreCPUVendor}.zip"
@@ -2686,7 +2748,7 @@ installXray() {
     else
         if [[ -z "${lastInstallationConfig}" ]]; then
             echoContent green " ---> Xray-core版本:$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
-            read -r -p "是否更新、升级？[y/n]:" reInstallXrayStatus
+            read -r -e -p "是否更新、升级？[y/n]:" reInstallXrayStatus
             if [[ "${reInstallXrayStatus}" == "y" ]]; then
                 rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 installXray "$1" "$2" "$((_xrayRetryDepth + 1))"
@@ -2713,7 +2775,7 @@ xrayVersionManageMenu() {
     echoContent yellow "8.设置自动更新geo文件[每天凌晨更新]"
     echoContent yellow "9.查看日志"
     echoContent red "=============================================================="
-    read -r -p "请选择:" selectXrayType
+    read -r -e -p "请选择:" selectXrayType
     if [[ "${selectXrayType}" == "1" ]]; then
         prereleaseStatus=false
         updateXray
@@ -2727,7 +2789,7 @@ xrayVersionManageMenu() {
         echoContent skyBlue "------------------------Version-------------------------------"
         curl -s "https://api.github.com/repos/XTLS/Xray-core/releases?per_page=5" | jq -r ".[]|select (.prerelease==false)|.tag_name" | awk '{print ""NR""":"$0}'
         echoContent skyBlue "--------------------------------------------------------------"
-        read -r -p "请输入要回退的版本:" selectXrayVersionType
+        read -r -e -p "请输入要回退的版本:" selectXrayVersionType
         version=$(curl -s "https://api.github.com/repos/XTLS/Xray-core/releases?per_page=5" | jq -r ".[]|select (.prerelease==false)|.tag_name" | awk '{print ""NR""":"$0}' | grep "${selectXrayVersionType}:" | awk -F "[:]" '{print $2}')
         if [[ -n "${version}" ]]; then
             updateXray "${version}"
@@ -2809,7 +2871,7 @@ updateXray() {
         fi
 
         if [[ -n "$1" ]]; then
-            read -r -p "回退版本为${version}，是否继续？[y/n]:" rollbackXrayStatus
+            read -r -e -p "回退版本为${version}，是否继续？[y/n]:" rollbackXrayStatus
             if [[ "${rollbackXrayStatus}" == "y" ]]; then
                 echoContent green " ---> 当前Xray-core版本:$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)"
 
@@ -2820,7 +2882,7 @@ updateXray() {
                 echoContent green " ---> 放弃回退版本"
             fi
         elif [[ "${version}" == "v$(${V2RAY_AGENT_BASE}/xray/xray --version | awk '{print $2}' | head -1)" ]]; then
-            read -r -p "当前版本与最新版相同，是否重新安装？[y/n]:" reInstallXrayStatus
+            read -r -e -p "当前版本与最新版相同，是否重新安装？[y/n]:" reInstallXrayStatus
             if [[ "${reInstallXrayStatus}" == "y" ]]; then
                 handleXray stop
                 rm -f ${V2RAY_AGENT_BASE}/xray/xray
@@ -2829,7 +2891,7 @@ updateXray() {
                 echoContent green " ---> 放弃重新安装"
             fi
         else
-            read -r -p "最新版本为:${version}，是否更新？[y/n]:" installXrayStatus
+            read -r -e -p "最新版本为:${version}，是否更新？[y/n]:" installXrayStatus
             if [[ "${installXrayStatus}" == "y" ]]; then
                 rm -f ${V2RAY_AGENT_BASE}/xray/xray
                 updateXray
@@ -3245,28 +3307,37 @@ initSingBoxClients() {
 initHysteriaPort() {
     readSingBoxConfig
     if [[ -n "${hysteriaPort}" ]]; then
-        read -r -p "读取到上次安装时的端口，是否使用上次安装时的端口？[y/n]:" historyHysteriaPortStatus
+        read -r -e -p "读取到上次安装时的端口(${hysteriaPort})，是否使用？[y/n]:" historyHysteriaPortStatus
         if [[ "${historyHysteriaPortStatus}" == "y" ]]; then
             echoContent yellow "\n ---> 端口: ${hysteriaPort}"
-        else
-            hysteriaPort=
+            allowPort "${hysteriaPort}"
+            allowPort "${hysteriaPort}" "udp"
+            return 0
         fi
+        hysteriaPort=
     fi
 
-    if [[ -z "${hysteriaPort}" ]]; then
-        echoContent yellow "请输入Hysteria端口[回车随机10000-30000]，不可与其他服务重复"
-        read -r -p "端口:" hysteriaPort
+    while true; do
+        echoContent yellow "请输入Hysteria2端口[回车自动分配空闲端口]，不可与其他服务重复"
+        read -r -e -p "端口:" hysteriaPort
         if [[ -z "${hysteriaPort}" ]]; then
-            hysteriaPort=$((RANDOM % 20001 + 10000))
+            hysteriaPort="$(_gen_unique_port)" || return 1
+            break
         fi
-    fi
-    if [[ -z ${hysteriaPort} ]]; then
-        echoContent red " ---> 端口不可为空"
-        initHysteriaPort "$2"
-    elif ! echo "${hysteriaPort}" | grep -qE '^[0-9]+$' || ((hysteriaPort < 1 || hysteriaPort > 65535)); then
-        echoContent red " ---> 端口不合法"
-        initHysteriaPort "$2"
-    fi
+        if ! [[ "${hysteriaPort}" =~ ^[0-9]+$ ]] || ((hysteriaPort < 1 || hysteriaPort > 65535)); then
+            echoContent red " ---> 端口不合法，请输入 1-65535 之间的数字"
+            hysteriaPort=
+            continue
+        fi
+        if _isPortInUse "${hysteriaPort}"; then
+            echoContent red " ---> 端口 ${hysteriaPort} 已被占用，请更换"
+            hysteriaPort=
+            continue
+        fi
+        break
+    done
+    _allocated_ports+=("${hysteriaPort}")
+    echoContent green "\n ---> 端口: ${hysteriaPort}"
     allowPort "${hysteriaPort}"
     allowPort "${hysteriaPort}" "udp"
 }
@@ -3275,14 +3346,14 @@ initHysteriaPort() {
 initHysteria2Network() {
 
     echoContent yellow "请输入本地带宽峰值的下行速度（默认：100，单位：Mbps）"
-    read -r -p "下行速度:" hysteria2ClientDownloadSpeed
+    read -r -e -p "下行速度:" hysteria2ClientDownloadSpeed
     if [[ -z "${hysteria2ClientDownloadSpeed}" ]]; then
         hysteria2ClientDownloadSpeed=100
         echoContent green "\n ---> 下行速度: ${hysteria2ClientDownloadSpeed}\n"
     fi
 
     echoContent yellow "请输入本地带宽峰值的上行速度（默认：50，单位：Mbps）"
-    read -r -p "上行速度:" hysteria2ClientUploadSpeed
+    read -r -e -p "上行速度:" hysteria2ClientUploadSpeed
     if [[ -z "${hysteria2ClientUploadSpeed}" ]]; then
         hysteria2ClientUploadSpeed=50
         echoContent green "\n ---> 上行速度: ${hysteria2ClientUploadSpeed}\n"
@@ -3340,7 +3411,7 @@ addPortHopping() {
 
     echoContent yellow "请输入端口跳跃的范围，例如[30000-31000]"
 
-    read -r -p "范围:" portHoppingRange
+    read -r -e -p "范围:" portHoppingRange
     if [[ -z "${portHoppingRange}" ]]; then
         echoContent red " ---> 范围不可为空"
         addPortHopping "${type}" "${targetPort}"
@@ -3460,7 +3531,7 @@ portHoppingMenu() {
     echoContent yellow "1.添加端口跳跃"
     echoContent yellow "2.删除端口跳跃"
     echoContent yellow "3.查看端口跳跃"
-    read -r -p "请选择:" selectPortHoppingStatus
+    read -r -e -p "请选择:" selectPortHoppingStatus
     if [[ "${selectPortHoppingStatus}" == "1" ]]; then
         addPortHopping "${type}" "${targetPort}"
     elif [[ "${selectPortHoppingStatus}" == "2" ]]; then
@@ -3481,28 +3552,36 @@ portHoppingMenu() {
 initTuicPort() {
     readSingBoxConfig
     if [[ -n "${tuicPort}" ]]; then
-        read -r -p "读取到上次安装时的端口，是否使用上次安装时的端口？[y/n]:" historyTuicPortStatus
+        read -r -e -p "读取到上次安装时的端口(${tuicPort})，是否使用？[y/n]:" historyTuicPortStatus
         if [[ "${historyTuicPortStatus}" == "y" ]]; then
             echoContent yellow "\n ---> 端口: ${tuicPort}"
-        else
-            tuicPort=
+            allowPort "${tuicPort}"
+            allowPort "${tuicPort}" "udp"
+            return 0
         fi
+        tuicPort=
     fi
 
-    if [[ -z "${tuicPort}" ]]; then
-        echoContent yellow "请输入Tuic端口[回车随机10000-30000]，不可与其他服务重复"
-        read -r -p "端口:" tuicPort
+    while true; do
+        echoContent yellow "请输入TUIC端口[回车自动分配空闲端口]，不可与其他服务重复"
+        read -r -e -p "端口:" tuicPort
         if [[ -z "${tuicPort}" ]]; then
-            tuicPort=$((RANDOM % 20001 + 10000))
+            tuicPort="$(_gen_unique_port)" || return 1
+            break
         fi
-    fi
-    if [[ -z ${tuicPort} ]]; then
-        echoContent red " ---> 端口不可为空"
-        initTuicPort "$2"
-    elif ! echo "${tuicPort}" | grep -qE '^[0-9]+$' || ((tuicPort < 1 || tuicPort > 65535)); then
-        echoContent red " ---> 端口不合法"
-        initTuicPort "$2"
-    fi
+        if ! [[ "${tuicPort}" =~ ^[0-9]+$ ]] || ((tuicPort < 1 || tuicPort > 65535)); then
+            echoContent red " ---> 端口不合法，请输入 1-65535 之间的数字"
+            tuicPort=
+            continue
+        fi
+        if _isPortInUse "${tuicPort}"; then
+            echoContent red " ---> 端口 ${tuicPort} 已被占用，请更换"
+            tuicPort=
+            continue
+        fi
+        break
+    done
+    _allocated_ports+=("${tuicPort}")
     echoContent green "\n ---> 端口: ${tuicPort}"
     allowPort "${tuicPort}"
     allowPort "${tuicPort}" "udp"
@@ -3511,7 +3590,7 @@ initTuicPort() {
 # 初始化tuic的协议
 initTuicProtocol() {
     if [[ -n "${tuicAlgorithm}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次使用的算法，是否使用 ？[y/n]:" historyTuicAlgorithm
+        read -r -e -p "读取到上次使用的算法，是否使用 ？[y/n]:" historyTuicAlgorithm
         if [[ "${historyTuicAlgorithm}" != "y" ]]; then
             tuicAlgorithm=
         else
@@ -3529,7 +3608,7 @@ initTuicProtocol() {
         echoContent yellow "2.cubic"
         echoContent yellow "3.new_reno"
         echoContent red "=============================================================="
-        read -r -p "请选择:" selectTuicAlgorithm
+        read -r -e -p "请选择:" selectTuicAlgorithm
         case ${selectTuicAlgorithm} in
         1)
             tuicAlgorithm="bbr"
@@ -3589,7 +3668,7 @@ addSingBoxRouteRule() {
     local routingName=$3
     # 读取上次安装内容
     if [[ -f "${singBoxConfigPath}${routingName}.json" ]]; then
-        read -r -p "读取到上次的配置，是否保留 ？[y/n]:" historyRouteStatus
+        read -r -e -p "读取到上次的配置，是否保留 ？[y/n]:" historyRouteStatus
         if [[ "${historyRouteStatus}" == "y" ]]; then
             domainList="${domainList},$(jq -rc .route.rules[0].rule_set[] "${singBoxConfigPath}${routingName}.json" | awk -F "[_]" '{print $1}' | paste -sd ',')"
             domainList="${domainList},$(jq -rc .route.rules[0].domain_regex[] "${singBoxConfigPath}${routingName}.json" | awk -F "[*]" '{print $2}' | paste -sd ',' | sed 's/\\//g')"
@@ -4008,7 +4087,18 @@ declare -a _allocated_ports=()
 # 保留端口（系统服务/常见服务端口）
 _reserved_ports="22 80 81 443 307 8080 8443 9090 3306 5432 6379 27017"
 
-# 生成不重复的随机端口（10000-65535）
+# 判断指定端口是否已被 TCP 或 UDP 监听占用
+_isPortInUse() {
+    local port=$1
+    if command -v ss >/dev/null 2>&1; then
+        ss -tuln 2>/dev/null | awk '{print $5}' | grep -qE "[:.]${port}$" && return 0
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -tuln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${port}$" && return 0
+    fi
+    return 1
+}
+
+# 生成不重复的随机端口（10000-65535，同时避开保留端口、已分配端口及 TCP/UDP 已占用端口）
 _gen_unique_port() {
     local port
     local max_attempts=500
@@ -4016,24 +4106,21 @@ _gen_unique_port() {
     while ((attempt < max_attempts)); do
         attempt=$((attempt + 1))
         port=$((RANDOM % 55536 + 10000))
-        # 跳过保留端口
-        if echo " ${_reserved_ports} " | grep -q " ${port} "; then
-            continue
-        fi
-        # 跳过已分配端口
-        if [[ " ${_allocated_ports[*]} " =~ " ${port} " ]]; then
-            continue
-        fi
-        # 跳过已占用端口
-        if ss -tlnp 2>/dev/null | grep -q ":${port} "; then
+        case " ${_reserved_ports} " in
+            *" ${port} "*) continue ;;
+        esac
+        case " ${_allocated_ports[*]} " in
+            *" ${port} "*) continue ;;
+        esac
+        if _isPortInUse "${port}"; then
             continue
         fi
         _allocated_ports+=("${port}")
         echo "${port}"
-        return
+        return 0
     done
-    echoContent red " ---> 未找到可用端口(尝试500次)"
-    exit 1
+    echoContent red " ---> 未找到可用端口(尝试500次)" >&2
+    return 1
 }
 
 initSingBoxPort() {
@@ -4095,7 +4182,7 @@ initXrayConfig() {
     local uuid=
     local addClientsStatus=
     if [[ -n "${currentUUID}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次用户配置，是否使用上次安装的配置 ？[y/n]:" historyUUIDStatus
+        read -r -e -p "读取到上次用户配置，是否使用上次安装的配置 ？[y/n]:" historyUUIDStatus
         if [[ "${historyUUIDStatus}" == "y" ]]; then
             addClientsStatus=true
             echoContent green "\n ---> 使用成功"
@@ -4106,7 +4193,7 @@ initXrayConfig() {
 
     if [[ -z "${addClientsStatus}" ]]; then
         echoContent yellow "请输入自定义UUID[需合法]，[回车]随机UUID"
-        read -r -p 'UUID:' customUUID
+        read -r -e -p 'UUID:' customUUID
 
         if [[ -n ${customUUID} ]]; then
             uuid=${customUUID}
@@ -4115,7 +4202,7 @@ initXrayConfig() {
         fi
 
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
-        read -r -p '用户名:' customEmail
+        read -r -e -p '用户名:' customEmail
         if [[ -z ${customEmail} ]]; then
             customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-VLESS_TCP/TLS_Vision"
         fi
@@ -4344,14 +4431,14 @@ EOF
 # 初始化TCP Brutal
 initTCPBrutal() {
     echoContent skyBlue "\n进度 $2/${totalProgress} : 初始化TCP_Brutal配置"
-    read -r -p "是否使用TCP_Brutal？[y/n]:" tcpBrutalStatus
+    read -r -e -p "是否使用TCP_Brutal？[y/n]:" tcpBrutalStatus
     if [[ "${tcpBrutalStatus}" == "y" ]]; then
-        read -r -p "请输入本地带宽峰值的下行速度（默认：100，单位：Mbps）:" tcpBrutalClientDownloadSpeed
+        read -r -e -p "请输入本地带宽峰值的下行速度（默认：100，单位：Mbps）:" tcpBrutalClientDownloadSpeed
         if [[ -z "${tcpBrutalClientDownloadSpeed}" ]]; then
             tcpBrutalClientDownloadSpeed=100
         fi
 
-        read -r -p "请输入本地带宽峰值的上行速度（默认：50，单位：Mbps）:" tcpBrutalClientUploadSpeed
+        read -r -e -p "请输入本地带宽峰值的上行速度（默认：50，单位：Mbps）:" tcpBrutalClientUploadSpeed
         if [[ -z "${tcpBrutalClientUploadSpeed}" ]]; then
             tcpBrutalClientUploadSpeed=50
         fi
@@ -4371,7 +4458,7 @@ initSingBoxConfig() {
         sslDomain="${currentHost}"
     fi
     if [[ -n "${currentUUID}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次用户配置，是否使用上次安装的配置 ？[y/n]:" historyUUIDStatus
+        read -r -e -p "读取到上次用户配置，是否使用上次安装的配置 ？[y/n]:" historyUUIDStatus
         if [[ "${historyUUIDStatus}" == "y" ]]; then
             addClientsStatus=true
             echoContent green "\n ---> 使用成功"
@@ -4382,7 +4469,7 @@ initSingBoxConfig() {
 
     if [[ -z "${addClientsStatus}" ]]; then
         echoContent yellow "请输入自定义UUID[需合法]，[回车]随机UUID"
-        read -r -p 'UUID:' customUUID
+        read -r -e -p 'UUID:' customUUID
 
         if [[ -n ${customUUID} ]]; then
             uuid=${customUUID}
@@ -4391,7 +4478,7 @@ initSingBoxConfig() {
         fi
 
         echoContent yellow "\n请输入自定义用户名[需合法]，[回车]随机用户名"
-        read -r -p '用户名:' customEmail
+        read -r -e -p '用户名:' customEmail
         if [[ -z ${customEmail} ]]; then
             customEmail="$(echo "${uuid}" | cut -d "-" -f 1)-VLESS_TCP/TLS_Vision"
         fi
@@ -5047,7 +5134,7 @@ EOF
 
 # 添加用户
 addUser() {
-    read -r -p "请输入要添加的用户数量:" userNum
+    read -r -e -p "请输入要添加的用户数量:" userNum
     echo
     if [[ -z "${userNum}" ]] || ! echo "${userNum}" | grep -qE '^[0-9]+$' || [[ "${userNum}" -le 0 ]]; then
         echoContent red " ---> 输入有误，请输入正整数"
@@ -5222,7 +5309,7 @@ removeUser() {
     local uuid=
     if [[ "${coreInstallType}" == "1" ]]; then
         jq -r -c '(.inbounds[0].settings.clients // .inbounds[1].settings.clients)[]?|.email' ${configPath}${frontingType:-$frontingTypeReality}.json | awk '{print NR""":"$0}'
-        read -r -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
+        read -r -e -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
         if [[ $(jq -r '(.inbounds[0].settings.clients // .inbounds[1].settings.clients)?|length' ${configPath}${frontingType:-$frontingTypeReality}.json) -lt ${delUserIndex} ]]; then
             echoContent red " ---> 选择错误"
         else
@@ -5230,7 +5317,7 @@ removeUser() {
         fi
     elif [[ "${coreInstallType}" == "2" ]]; then
         jq -r -c .inbounds[0].users[].name//.inbounds[0].users[].username ${configPath}${frontingType:-$frontingTypeReality}.json | awk '{print NR""":"$0}'
-        read -r -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
+        read -r -e -p "请选择要删除的用户编号[仅支持单个删除]:" delUserIndex
         if [[ $(jq -r '.inbounds[0].users|length' ${configPath}${frontingType:-$frontingTypeReality}.json) -lt ${delUserIndex} ]]; then
             echoContent red " ---> 选择错误"
         else
@@ -5372,7 +5459,7 @@ bbrInstall() {
     echoContent yellow "1.安装脚本【推荐原版BBR+FQ】"
     echoContent yellow "2.回退主目录"
     echoContent red "=============================================================="
-    read -r -p "请选择:" installBBRStatus
+    read -r -e -p "请选择:" installBBRStatus
     if [[ "${installBBRStatus}" == "1" ]]; then
         wget -O tcpx.sh "https://github.com/ylx2016/Linux-NetSpeed/raw/master/tcpx.sh"
         if [[ ! -f "tcpx.sh" ]] || [[ ! -s "tcpx.sh" ]]; then
@@ -5425,7 +5512,7 @@ checkLog() {
     echoContent yellow "6.清空日志"
     echoContent red "=============================================================="
 
-    read -r -p "请选择:" selectAccessLogType
+    read -r -e -p "请选择:" selectAccessLogType
     local configPathLog=${configPath//conf\//}
 
     case ${selectAccessLogType} in
@@ -5542,7 +5629,7 @@ ipv6Routing() {
     echoContent yellow "3.设置IPv6全局"
     echoContent yellow "4.卸载IPv6分流"
     echoContent red "=============================================================="
-    read -r -p "请选择:" ipv6Status
+    read -r -e -p "请选择:" ipv6Status
     if [[ "${ipv6Status}" == "1" ]]; then
         showIPv6Routing
         exit 0
@@ -5552,7 +5639,7 @@ ipv6Routing() {
         echoContent yellow "# 注意事项"
         echoContent yellow "# 使用教程：https://www.v2ray-agent.com/archives/1683226921000 \n"
 
-        read -r -p "请按照上面示例录入域名:" domainList
+        read -r -e -p "请按照上面示例录入域名:" domainList
         if [[ "${coreInstallType}" == "1" ]]; then
             addXrayRouting IPv6_out outboundTag "${domainList}"
             addXrayOutbound IPv6_out
@@ -5573,7 +5660,7 @@ ipv6Routing() {
         echoContent yellow "# 注意事项\n"
         echoContent yellow "1.会删除所有设置的分流规则"
         echoContent yellow "2.会删除IPv6之外的所有出站规则\n"
-        read -r -p "是否确认设置？[y/n]:" IPv6OutStatus
+        read -r -e -p "是否确认设置？[y/n]:" IPv6OutStatus
 
         if [[ "${IPv6OutStatus}" == "y" ]]; then
             if [[ "${coreInstallType}" == "1" ]]; then
@@ -5686,7 +5773,7 @@ btTools() {
     echoContent yellow "1.禁止下载BT"
     echoContent yellow "2.允许下载BT"
     echoContent red "=============================================================="
-    read -r -p "请选择:" btStatus
+    read -r -e -p "请选择:" btStatus
     if [[ "${btStatus}" == "1" ]]; then
 
         if [[ -f "${configPath}09_routing.json" ]]; then
@@ -5753,7 +5840,7 @@ blacklist() {
     echoContent yellow "6.添加域名白名单"
     echoContent red "=============================================================="
 
-    read -r -p "请选择:" blacklistStatus
+    read -r -e -p "请选择:" blacklistStatus
     if [[ "${blacklistStatus}" == "1" ]]; then
         jq -r -c '.routing.rules[]|select (.outboundTag=="blackhole_out")|.domain' ${configPath}09_routing.json | jq -r
         exit 0
@@ -5765,7 +5852,7 @@ blacklist() {
         echoContent yellow "3.录入示例:speedtest,facebook,cn,example.com"
         echoContent yellow "4.如果域名在预定义域名列表中存在则使用 geosite:xx，如果不存在则默认使用输入的域名"
         echoContent yellow "5.添加规则为增量配置，不会删除之前设置的内容\n"
-        read -r -p "请按照上面示例录入域名:" domainList
+        read -r -e -p "请按照上面示例录入域名:" domainList
         # 输入验证：只允许字母、数字、点、逗号、连字符和通配符
         if [[ -n "${domainList}" ]] && ! echo "${domainList}" | grep -qE '^[a-zA-Z0-9.*,\-]+$'; then
             echoContent red " ---> 输入格式不合法，仅允许域名/IP格式（字母、数字、点、逗号、连字符）"
@@ -5840,7 +5927,7 @@ blacklist() {
     elif [[ "${blacklistStatus}" == "5" ]]; then
         echoContent red "=============================================================="
         echoContent yellow "录入示例:1.1.1.1,8.8.8.8,1.1.1.0/24,2400:3200::/32\n"
-        read -r -p "请按照上面示例录入IP:" ipList
+        read -r -e -p "请按照上面示例录入IP:" ipList
         if [[ -z "${ipList}" ]]; then
             echoContent red " ---> IP不可为空"
             exit 0
@@ -5859,7 +5946,7 @@ blacklist() {
     elif [[ "${blacklistStatus}" == "6" ]]; then
         echoContent red "=============================================================="
         echoContent yellow "录入示例:speedtest,openai,google.com\n"
-        read -r -p "请按照上面示例录入域名:" allowDomainList
+        read -r -e -p "请按照上面示例录入域名:" allowDomainList
         if [[ -z "${allowDomainList}" ]]; then
             echoContent red " ---> 域名不可为空"
             exit 0
@@ -6251,7 +6338,7 @@ installWarpReg() {
         echoContent yellow "# 依赖第三方程序，请熟知其中风险"
         echoContent yellow "# 项目地址：https://github.com/badafans/warp-reg \n"
 
-        read -r -p "warp-reg未安装，是否安装 ？[y/n]:" installWarpRegStatus
+        read -r -e -p "warp-reg未安装，是否安装 ？[y/n]:" installWarpRegStatus
 
         if [[ "${installWarpRegStatus}" == "y" ]]; then
 
@@ -6389,7 +6476,7 @@ warpRoutingReg() {
     echoContent yellow "3.设置WARP全局"
     echoContent yellow "4.卸载WARP分流"
     echoContent red "=============================================================="
-    read -r -p "请选择:" warpStatus
+    read -r -e -p "请选择:" warpStatus
     installWarpReg
     readConfigWarpReg
     local address=
@@ -6409,7 +6496,7 @@ warpRoutingReg() {
         echoContent yellow "# 支持sing-box、Xray-core"
         echoContent yellow "# 使用教程：https://www.v2ray-agent.com/archives/1683226921000 \n"
 
-        read -r -p "请按照上面示例录入域名:" domainList
+        read -r -e -p "请按照上面示例录入域名:" domainList
         addWireGuardRoute "${type}" outboundTag "${domainList}"
         echoContent green " ---> 添加完毕"
 
@@ -6419,7 +6506,7 @@ warpRoutingReg() {
         echoContent yellow "# 注意事项\n"
         echoContent yellow "1.会删除所有设置的分流规则"
         echoContent yellow "2.会删除除WARP[第三方]之外的所有出站规则\n"
-        read -r -p "是否确认设置？[y/n]:" warpOutStatus
+        read -r -e -p "是否确认设置？[y/n]:" warpOutStatus
 
         if [[ "${warpOutStatus}" == "y" ]]; then
             readConfigWarpReg
@@ -6529,7 +6616,7 @@ refreshIP() {
         echoContent yellow "3. 仅IPV4出站"
         echoContent yellow "4. 仅IPV6出站"
         echoContent red "=============================================================="
-        read -r -p "请选择:" chooseIPType
+        read -r -e -p "请选择:" chooseIPType
 
         local domainStrategy=""
         case ${chooseIPType} in
@@ -6608,7 +6695,7 @@ refreshIP() {
     echoContent yellow " ---> 当前策略: ${domainStrategy}"
     echoContent yellow " ---> 需要重启服务才能生效"
 
-    read -r -p "是否现在重启服务？[y/n]:" restartStatus
+    read -r -e -p "是否现在重启服务？[y/n]:" restartStatus
     if [[ "${restartStatus}" == "y" ]]; then
         reloadCore
         echoContent green " ---> 服务重启完成"
@@ -6630,7 +6717,7 @@ routingToolsMenu() {
     #    echoContent yellow "6.VMess+WS+TLS分流"
     echoContent yellow "7.SNI反向代理分流"
 
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
 
     case ${selectType} in
     1)
@@ -6673,7 +6760,7 @@ vmessWSRouting() {
 
     echoContent yellow "1.添加出站"
     echoContent yellow "2.卸载"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
 
     case ${selectType} in
     1)
@@ -6701,7 +6788,7 @@ socks5Routing() {
     echoContent yellow "1.Socks5出站"
     echoContent yellow "2.Socks5入站"
     echoContent yellow "3.卸载"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
 
     case ${selectType} in
     1)
@@ -6725,7 +6812,7 @@ socks5InboundRoutingMenu() {
     echoContent yellow "2.查看分流规则"
     echoContent yellow "3.添加分流规则"
     echoContent yellow "4.查看入站配置"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
     case ${selectType} in
     1)
         totalProgress=1
@@ -6769,7 +6856,7 @@ socks5OutboundRoutingMenu() {
     echoContent yellow "2.设置Socks5全局转发"
     echoContent yellow "3.查看分流规则"
     echoContent yellow "4.添加分流规则"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
     case ${selectType} in
     1)
         setSocks5Outbound
@@ -6804,7 +6891,7 @@ setSocks5OutboundRoutingAll() {
     echoContent yellow "# 注意事项\n"
     echoContent yellow "1.会删除所有已经设置的分流规则，包括其他分流（warp、IPv6等）"
     echoContent yellow "2.会删除Socks5之外的所有出站规则\n"
-    read -r -p "是否确认设置？[y/n]:" socksOutStatus
+    read -r -e -p "是否确认设置？[y/n]:" socksOutStatus
 
     if [[ "${socksOutStatus}" == "y" ]]; then
         if [[ "${coreInstallType}" == "1" ]]; then
@@ -6877,7 +6964,7 @@ removeSocks5Routing() {
     echoContent yellow "1.卸载Socks5出站"
     echoContent yellow "2.卸载Socks5入站"
     echoContent yellow "3.卸载全部"
-    read -r -p "请选择:" unInstallSocks5RoutingStatus
+    read -r -e -p "请选择:" unInstallSocks5RoutingStatus
     if [[ "${unInstallSocks5RoutingStatus}" == "1" ]]; then
         if [[ "${coreInstallType}" == "1" ]]; then
             removeXrayOutbound socks5_outbound
@@ -6939,7 +7026,7 @@ setSocks5Inbound() {
     echoContent green "\n ---> 此端口需要配置到其他机器出站，请不要进行代理行为"
 
     echoContent yellow "\n请输入自定义UUID[需合法]，[回车]随机UUID"
-    read -r -p 'UUID:' socks5RoutingUUID
+    read -r -e -p 'UUID:' socks5RoutingUUID
     if [[ -z "${socks5RoutingUUID}" ]]; then
         if [[ "${coreInstallType}" == "1" ]]; then
             socks5RoutingUUID=$(${V2RAY_AGENT_BASE}/xray/xray uuid)
@@ -6957,7 +7044,7 @@ setSocks5Inbound() {
     echoContent yellow "1.IPv4[回车默认]"
     echoContent yellow "2.IPv6"
 
-    read -r -p 'IP类型:' socks5InboundDomainStrategyStatus
+    read -r -e -p 'IP类型:' socks5InboundDomainStrategyStatus
     local domainStrategy=
     if [[ -z "${socks5InboundDomainStrategyStatus}" || "${socks5InboundDomainStrategyStatus}" == "1" ]]; then
         domainStrategy="ipv4_only"
@@ -7029,7 +7116,7 @@ setSocks5InboundRouting() {
     else
         echoContent red "=============================================================="
         echoContent skyBlue "请输入允许访问的IP地址，多个IP英文逗号隔开。例如:1.1.1.1,2.2.2.2\n"
-        read -r -p "IP:" socks5InboundRoutingIPs
+        read -r -e -p "IP:" socks5InboundRoutingIPs
 
         if [[ -z "${socks5InboundRoutingIPs}" ]]; then
             echoContent red " ---> IP不可为空"
@@ -7045,7 +7132,7 @@ setSocks5InboundRouting() {
     echoContent yellow "当输入的规则匹配到geosite或者rule_set后会使用相应的规则\n"
     echoContent yellow "如无法匹配则，则使用domain精确匹配\n"
 
-    read -r -p "是否允许所有网站？请选择[y/n]:" socks5InboundRoutingDomainStatus
+    read -r -e -p "是否允许所有网站？请选择[y/n]:" socks5InboundRoutingDomainStatus
     if [[ "${socks5InboundRoutingDomainStatus}" == "y" ]]; then
         addSingBoxRouteRule "01_direct_outbound" "" "socks5_02_inbound_route"
         local route=
@@ -7057,7 +7144,7 @@ setSocks5InboundRouting() {
         addSingBoxOutbound "01_direct_outbound"
     else
         echoContent yellow "录入示例:netflix,openai,v2ray-agent.com\n"
-        read -r -p "域名:" socks5InboundRoutingDomain
+        read -r -e -p "域名:" socks5InboundRoutingDomain
         if [[ -z "${socks5InboundRoutingDomain}" ]]; then
             echoContent red " ---> 域名不可为空"
             exit 0
@@ -7113,25 +7200,25 @@ setSocks5Outbound() {
 
     echoContent yellow "\n==================== 配置 Socks5 出站（转发机、代理机） =====================\n"
     echo
-    read -r -p "请输入落地机IP地址:" socks5RoutingOutboundIP
+    read -r -e -p "请输入落地机IP地址:" socks5RoutingOutboundIP
     if [[ -z "${socks5RoutingOutboundIP}" ]]; then
         echoContent red " ---> IP不可为空"
         exit 0
     fi
     echo
-    read -r -p "请输入落地机端口:" socks5RoutingOutboundPort
+    read -r -e -p "请输入落地机端口:" socks5RoutingOutboundPort
     if [[ -z "${socks5RoutingOutboundPort}" ]] || ! echo "${socks5RoutingOutboundPort}" | grep -qE '^[0-9]+$' || [[ "${socks5RoutingOutboundPort}" -lt 1 || "${socks5RoutingOutboundPort}" -gt 65535 ]]; then
         echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
         exit 0
     fi
     echo
-    read -r -p "请输入用户名:" socks5RoutingOutboundUserName
+    read -r -e -p "请输入用户名:" socks5RoutingOutboundUserName
     if [[ -z "${socks5RoutingOutboundUserName}" ]]; then
         echoContent red " ---> 用户名不可为空"
         exit 0
     fi
     echo
-    read -r -p "请输入用户密码:" socks5RoutingOutboundPassword
+    read -r -e -p "请输入用户密码:" socks5RoutingOutboundPassword
     if [[ -z "${socks5RoutingOutboundPassword}" ]]; then
         echoContent red " ---> 用户密码不可为空"
         exit 0
@@ -7174,7 +7261,7 @@ setSocks5OutboundRouting() {
     echoContent yellow "当输入的规则匹配到geosite或者rule_set后会使用相应的规则\n"
     echoContent yellow "如无法匹配则，则使用domain精确匹配\n"
     echoContent yellow "录入示例:netflix,openai,v2ray-agent.com\n"
-    read -r -p "域名:" socks5RoutingOutboundDomain
+    read -r -e -p "域名:" socks5RoutingOutboundDomain
     if [[ -z "${socks5RoutingOutboundDomain}" ]]; then
         echoContent red " ---> IP不可为空"
         exit 0
@@ -7211,10 +7298,10 @@ EOF
 
 # 设置VMess+WS+TLS【仅出站】
 setVMessWSRoutingOutbounds() {
-    read -r -p "请输入VMess+WS+TLS的地址:" setVMessWSTLSAddress
+    read -r -e -p "请输入VMess+WS+TLS的地址:" setVMessWSTLSAddress
     echoContent red "=============================================================="
     echoContent yellow "录入示例:netflix,openai\n"
-    read -r -p "请按照上面示例录入域名:" domainList
+    read -r -e -p "请按照上面示例录入域名:" domainList
 
     if [[ -z ${domainList} ]]; then
         echoContent red " ---> 域名不可为空"
@@ -7225,7 +7312,7 @@ setVMessWSRoutingOutbounds() {
         removeXrayOutbound VMess-out
 
         echo
-        read -r -p "请输入VMess+WS+TLS的端口:" setVMessWSTLSPort
+        read -r -e -p "请输入VMess+WS+TLS的端口:" setVMessWSTLSPort
         echo
         if [[ -z "${setVMessWSTLSPort}" ]]; then
             echoContent red " ---> 端口不可为空"
@@ -7233,13 +7320,13 @@ setVMessWSRoutingOutbounds() {
             echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
         fi
 
-        read -r -p "请输入VMess+WS+TLS的UUID:" setVMessWSTLSUUID
+        read -r -e -p "请输入VMess+WS+TLS的UUID:" setVMessWSTLSUUID
         echo
         if [[ -z "${setVMessWSTLSUUID}" ]]; then
             echoContent red " ---> UUID不可为空"
         fi
 
-        read -r -p "请输入VMess+WS+TLS的Path路径:" setVMessWSTLSPath
+        read -r -e -p "请输入VMess+WS+TLS的Path路径:" setVMessWSTLSPath
         echo
         if [[ -z "${setVMessWSTLSPath}" ]]; then
             echoContent red " ---> 路径不可为空"
@@ -7295,7 +7382,7 @@ dnsRouting() {
 
     echoContent yellow "1.添加"
     echoContent yellow "2.卸载"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
 
     case ${selectType} in
     1)
@@ -7323,7 +7410,7 @@ sniRouting() {
 
     echoContent yellow "1.添加"
     echoContent yellow "2.卸载"
-    read -r -p "请选择:" selectType
+    read -r -e -p "请选择:" selectType
 
     case ${selectType} in
     1)
@@ -7336,7 +7423,7 @@ sniRouting() {
 }
 # 设置SNI分流
 setUnlockSNI() {
-    read -r -p "请输入分流的SNI IP:" setSNIP
+    read -r -e -p "请输入分流的SNI IP:" setSNIP
     if [[ -n ${setSNIP} ]]; then
         # 验证IP格式（支持IPv4和IPv6）
         if ! echo "${setSNIP}" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' && ! echo "${setSNIP}" | grep -qE '^[0-9a-fA-F:]+$'; then
@@ -7347,7 +7434,7 @@ setUnlockSNI() {
 
         if [[ "${coreInstallType}" == 1 ]]; then
             echoContent yellow "录入示例:netflix,disney,hulu"
-            read -r -p "请按照上面示例录入域名:" xrayDomainList
+            read -r -e -p "请按照上面示例录入域名:" xrayDomainList
             local hosts={}
             while read -r domain; do
                 local matchedRuleValue
@@ -7368,7 +7455,7 @@ EOF
         fi
         if [[ -n "${singBoxConfigPath}" ]]; then
             echoContent yellow "录入示例:www.netflix.com,www.google.com"
-            read -r -p "请按照上面示例录入域名:" singboxDomainList
+            read -r -e -p "请按照上面示例录入域名:" singboxDomainList
             addSingBoxDNSConfig "${setSNIP}" "${singboxDomainList}" "predefined"
         fi
         echoContent yellow " ---> SNI反向代理分流成功"
@@ -7493,11 +7580,11 @@ EOF
 }
 # 设置dns
 setUnlockDNS() {
-    read -r -p "请输入分流的DNS:" setDNS
+    read -r -e -p "请输入分流的DNS:" setDNS
     if [[ -n ${setDNS} ]]; then
         echoContent red "=============================================================="
         echoContent yellow "录入示例:netflix,disney,hulu"
-        read -r -p "请按照上面示例录入域名:" domainList
+        read -r -e -p "请按照上面示例录入域名:" domainList
 
         if [[ "${coreInstallType}" == "1" ]]; then
             addXrayDNSConfig "${setDNS}" "${domainList}"
@@ -7632,7 +7719,7 @@ customSingBoxInstall() {
     echoContent yellow "13.AnyTLS（TCP，需域名与TLS证书）"
 
     local rawSelection=""
-    read -r -p "请选择[多选，英文逗号分隔，例如:3,6,7,9,13]:" rawSelection
+    read -r -e -p "请选择[多选，英文逗号分隔，例如:3,6,7,9,13]:" rawSelection
     echoContent skyBlue "--------------------------------------------------------------"
     local normalized=""
     if ! normalized=$(_normalizeProtocolSelection "${rawSelection}" "3|6|7|9|13"); then
@@ -7720,7 +7807,7 @@ customXrayInstall() {
     echoContent skyBlue "\n======================== Xray-core 安装 ========================"
     echoContent yellow "精简版 Xray-core 仅保留 7.VLESS+Reality+Vision（无需域名/证书/Nginx）"
     echoContent yellow "提示：Xray 原生不支持 Hysteria2 / TUIC / AnyTLS 服务端，如需多协议请选择 sing-box"
-    read -r -p "按回车确认安装，或输入 n 返回:" _confirmXray
+    read -r -e -p "按回车确认安装，或输入 n 返回:" _confirmXray
     if [[ "${_confirmXray}" == "n" ]]; then
         menu
         return
@@ -7735,7 +7822,7 @@ selectCoreInstall() {
     echoContent yellow "1.Xray-core（仅 VLESS+Reality+Vision）"
     echoContent yellow "2.sing-box（推荐：VMess+TLS+WS[CF] / VLESS+Reality+Vision / Hysteria2 / TUIC / AnyTLS）"
     echoContent red "=============================================================="
-    read -r -p "请选择:" selectCoreType
+    read -r -e -p "请选择:" selectCoreType
     case ${selectCoreType} in
     1)
         if [[ "${selectInstallType}" == "1" ]] || [[ "${selectInstallType}" == "3" ]]; then
@@ -7805,7 +7892,7 @@ coreVersionManageMenu() {
     echoContent yellow "1.Xray-core"
     echoContent yellow "2.sing-box"
     echoContent red "=============================================================="
-    read -r -p "请输入:" selectCore
+    read -r -e -p "请输入:" selectCore
 
     if [[ "${selectCore}" == "1" ]]; then
         xrayVersionManageMenu 1
@@ -8129,7 +8216,7 @@ manageAccount() {
     echoContent yellow "4.添加用户"
     echoContent yellow "5.删除用户"
     echoContent red "=============================================================="
-    read -r -p "请输入:" manageAccountStatus
+    read -r -e -p "请输入:" manageAccountStatus
     if [[ "${manageAccountStatus}" == "1" ]]; then
         showAccounts 1
     elif [[ "${manageAccountStatus}" == "2" ]]; then
@@ -8145,90 +8232,64 @@ manageAccount() {
     fi
 }
 
-# 安装订阅
-installSubscribe() {
-    readNginxSubscribe
-    local nginxSubscribeListen=
-    local nginxSubscribeSSL=
-    local serverName=
-    local SSLType=
-    local listenIPv6=
-    if [[ -z "${subscribePort}" ]]; then
-
-        nginxVersion=$(nginx -v 2>&1)
-
-        if echo "${nginxVersion}" | grep -q "not found" || [[ -z "${nginxVersion}" ]]; then
-            echoContent yellow "未检测到nginx，无法使用订阅服务\n"
-            read -r -p "是否安装[y/n]？" installNginxStatus
-            if [[ "${installNginxStatus}" == "y" ]]; then
-                installNginxTools
-            else
-                echoContent red " ---> 放弃安装nginx\n"
-                exit 0
-            fi
+# 查找当前机器上已存在的有效域名证书（优先当前 domain / currentHost，否则取最新 .crt+.key）
+_findValidTLSDomain() {
+    local preferred="${1:-}"
+    local cand
+    for cand in "${preferred}" "${domain}" "${currentHost}"; do
+        if [[ -n "${cand}" && -s "${V2RAY_AGENT_BASE}/tls/${cand}.crt" && -s "${V2RAY_AGENT_BASE}/tls/${cand}.key" ]]; then
+            echo "${cand}"
+            return 0
         fi
-        echoContent yellow "开始配置订阅，请输入订阅的端口\n"
-
-        mapfile -t result < <(initSingBoxPort "${subscribePort}")
-        if [[ -z "${result[-1]}" ]]; then
-            # 兜底：如果端口获取失败，随机生成一个
-            result[-1]=$((RANDOM % 50001 + 10000))
-            echoContent yellow " ---> 端口获取失败，随机分配端口: ${result[-1]}"
-            allowPort "${result[-1]}"
-            allowPort "${result[-1]}" "udp"
+    done
+    local crt base
+    for crt in $(ls -t "${V2RAY_AGENT_BASE}/tls/"*.crt 2>/dev/null); do
+        base="$(basename "${crt}" .crt)"
+        if [[ -n "${base}" && -s "${crt}" && -s "${V2RAY_AGENT_BASE}/tls/${base}.key" ]]; then
+            echo "${base}"
+            return 0
         fi
-        echo
-        echoContent yellow " ---> 开始配置订阅的伪装站点\n"
-        nginxBlog
-        echo
-        local httpSubscribeStatus=
+    done
+    return 1
+}
 
-        if [[ "${selectCustomInstallType}" != *,3,* ]] && [[ "${selectCustomInstallType}" != *,6,* ]] && [[ "${selectCustomInstallType}" != *,9,* ]] && [[ "${selectCustomInstallType}" != *,13,* ]] && [[ "${currentInstallProtocolType}" != *,3,* ]] && [[ "${currentInstallProtocolType}" != *,6,* ]] && [[ "${currentInstallProtocolType}" != *,9,* ]] && [[ "${currentInstallProtocolType}" != *,13,* ]] && [[ -z "${domain}" ]]; then
-            httpSubscribeStatus=true
-        fi
+# 生成并校验订阅站 Nginx 配置（支持 HTTPS 证书与 HTTP 回退）
+_writeSubscribeNginxConf() {
+    local port="$1"
+    local sslDomainName="${2:-}"
+    local nginxVer
+    nginxVer=$(nginx -v 2>&1 || true)
+    local sslType=""
+    local serverName=""
+    local sslBlock=""
+    local listenIPv6=""
+    if [[ -n "${sslDomainName}" ]]; then
+        sslType="ssl"
+        serverName="server_name ${sslDomainName};"
+        sslBlock="ssl_certificate ${V2RAY_AGENT_BASE}/tls/${sslDomainName}.crt;
+    ssl_certificate_key ${V2RAY_AGENT_BASE}/tls/${sslDomainName}.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers TLS13_AES_128_GCM_SHA256:TLS13_AES_256_GCM_SHA384:TLS13_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers on;"
+    fi
+    if [[ -n "$(curl --connect-timeout 2 -s -6 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep '^ip=' | cut -d= -f2)" ]]; then
+        listenIPv6="listen [::]:${port} ${sslType};"
+    fi
+    local nginxSubscribeListen="listen ${port} ${sslType} so_keepalive=on;${listenIPv6}"
+    if [[ -n "${sslDomainName}" ]] && { { echo "${nginxVer}" | grep -q "1\.25" && [[ $(echo "${nginxVer}" | awk -F '[.]' '{print $3}') -gt 0 ]]; } || [[ $(echo "${nginxVer}" | awk -F '[.]' '{print $2}') -gt 25 ]]; }; then
+        nginxSubscribeListen="listen ${port} ${sslType} so_keepalive=on;http2 on;${listenIPv6}"
+    fi
 
-        if [[ "${httpSubscribeStatus}" == "true" ]]; then
-
-            echoContent yellow "未发现tls证书，使用无加密订阅，可能被运营商拦截，请注意风险。"
-            echo
-            read -r -p "是否使用http订阅[y/n]？" addNginxSubscribeStatus
-            echo
-            if [[ "${addNginxSubscribeStatus}" != "y" ]]; then
-                echoContent yellow " ---> 退出安装"
-                exit
-            fi
-        else
-            local subscribeServerName=
-            if [[ -n "${currentHost}" ]]; then
-                subscribeServerName="${currentHost}"
-            else
-                subscribeServerName="${domain}"
-            fi
-
-            SSLType="ssl"
-            serverName="server_name ${subscribeServerName};"
-            nginxSubscribeSSL="ssl_certificate ${V2RAY_AGENT_BASE}/tls/${subscribeServerName}.crt;ssl_certificate_key ${V2RAY_AGENT_BASE}/tls/${subscribeServerName}.key;"
-        fi
-        if [[ -n "$(curl --connect-timeout 2 -s -6 http://www.cloudflare.com/cdn-cgi/trace | grep "ip" | cut -d "=" -f 2)" ]]; then
-            listenIPv6="listen [::]:${result[-1]} ${SSLType};"
-        fi
-        if echo "${nginxVersion}" | grep -q "1.25" && [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $3}') -gt 0 ]] || [[ $(echo "${nginxVersion}" | awk -F "[.]" '{print $2}') -gt 25 ]]; then
-            nginxSubscribeListen="listen ${result[-1]} ${SSLType} so_keepalive=on;http2 on;${listenIPv6}"
-        else
-            nginxSubscribeListen="listen ${result[-1]} ${SSLType} so_keepalive=on;${listenIPv6}"
-        fi
-
-        cat <<EOF >${nginxConfigPath}subscribe.conf
+    local tmpConf="${nginxConfigPath}subscribe.conf.tmp"
+    cat <<EOF >"${tmpConf}"
+# v2ray-agent subscribe
 server {
     ${nginxSubscribeListen}
     ${serverName}
-    ${nginxSubscribeSSL}
-    ssl_protocols              TLSv1.2 TLSv1.3;
-    ssl_ciphers                TLS13_AES_128_GCM_SHA256:TLS13_AES_256_GCM_SHA384:TLS13_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305;
-    ssl_prefer_server_ciphers  on;
+    ${sslBlock}
 
-    resolver                   ${DNS_RESOLVER} valid=60s;
-    resolver_timeout           2s;
+    resolver ${DNS_RESOLVER} valid=60s;
+    resolver_timeout 2s;
     client_max_body_size 100m;
     root ${nginxStaticPath};
     location ~ ^/s/(clashMeta|default|clashMetaProfiles|sing-box|sing-box_profiles)/(.*) {
@@ -8239,14 +8300,111 @@ server {
     }
 }
 EOF
-        bootStartup nginx
-        handleNginx stop
-        handleNginx start
+    local bakConf="${nginxConfigPath}subscribe.conf.bak"
+    if [[ -f "${nginxConfigPath}subscribe.conf" ]]; then
+        cp -f "${nginxConfigPath}subscribe.conf" "${bakConf}"
     fi
-    if [[ -z $(pgrep -f "nginx") ]]; then
-        handleNginx start
+    mv -f "${tmpConf}" "${nginxConfigPath}subscribe.conf"
+    if ! nginx -t >/dev/null 2>&1; then
+        echoContent red " ---> Nginx 订阅配置校验失败，已自动回滚旧配置（请执行 nginx -t 查看详情）"
+        if [[ -f "${bakConf}" ]]; then
+            mv -f "${bakConf}" "${nginxConfigPath}subscribe.conf"
+        else
+            rm -f "${nginxConfigPath}subscribe.conf"
+        fi
+        return 1
+    fi
+    rm -f "${bakConf}"
+    return 0
+}
+
+# 若已有订阅配置且检测到有效域名证书，自动将订阅升级/更新为 HTTPS
+autoUpgradeSubscribeTLS() {
+    local preferredDomain="${1:-}"
+    if [[ ! -f "${nginxConfigPath}subscribe.conf" ]] || ! command -v nginx >/dev/null 2>&1; then
+        return 0
+    fi
+    readNginxSubscribe
+    if [[ -z "${subscribePort}" ]]; then
+        return 0
+    fi
+    local validDomain=""
+    validDomain="$(_findValidTLSDomain "${preferredDomain}")" || return 0
+    if [[ "${subscribeType}" != "https" ]] || [[ "${subscribeDomain}" != "${validDomain}" ]]; then
+        echoContent green " ---> 检测到有效域名证书 (${validDomain})，自动将订阅升级/更新为 HTTPS"
+        if _writeSubscribeNginxConf "${subscribePort}" "${validDomain}"; then
+            handleNginx stop
+            handleNginx start
+            readNginxSubscribe
+        fi
     fi
 }
+
+# 安装或自动升级订阅服务（优先自动复用已有域名证书提供 HTTPS 订阅）
+installSubscribe() {
+    readNginxSubscribe
+    local validTLSDomain=""
+    validTLSDomain="$(_findValidTLSDomain)" || true
+
+    # 已有 subscribe.conf 且检测到有效证书时，自动从 HTTP 或旧域名升级到新域名 HTTPS
+    if [[ -n "${subscribePort}" ]]; then
+        if [[ -n "${validTLSDomain}" ]] && { [[ "${subscribeType}" != "https" ]] || [[ "${subscribeDomain}" != "${validTLSDomain}" ]]; }; then
+            autoUpgradeSubscribeTLS "${validTLSDomain}"
+        fi
+        if ! command -v nginx >/dev/null 2>&1; then
+            return 0
+        fi
+        if [[ -z $(pgrep -x nginx 2>/dev/null) ]]; then
+            handleNginx start
+        fi
+        return 0
+    fi
+
+    if ! command -v nginx >/dev/null 2>&1; then
+        echoContent yellow "未检测到nginx，订阅服务需要 nginx 托管本地链接\n"
+        read -r -e -p "是否安装 nginx 开启订阅服务[y/n]？" installNginxStatus
+        if [[ "${installNginxStatus}" == "y" ]]; then
+            installNginxTools
+        else
+            echoContent red " ---> 已取消开启订阅服务\n"
+            return 1
+        fi
+    fi
+
+    echoContent yellow "开始配置订阅端口（回车自动分配空闲端口）\n"
+    local subPort=""
+    read -r -e -p "订阅端口:" subPort
+    if [[ -z "${subPort}" ]]; then
+        subPort="$(_gen_unique_port)" || return 1
+    elif ! [[ "${subPort}" =~ ^[0-9]+$ ]] || ((subPort < 1 || subPort > 65535)); then
+        echoContent red " ---> 端口不合法，改为自动分配空闲端口"
+        subPort="$(_gen_unique_port)" || return 1
+    fi
+    allowPort "${subPort}"
+    echoContent green " ---> 订阅端口: ${subPort}"
+
+    echoContent yellow " ---> 开始配置订阅的伪装站点\n"
+    nginxBlog
+
+    if [[ -n "${validTLSDomain}" ]]; then
+        echoContent green " ---> 检测到有效域名证书 (${validTLSDomain})，自动启用 HTTPS 订阅"
+        _writeSubscribeNginxConf "${subPort}" "${validTLSDomain}" || return 1
+    else
+        echoContent yellow "未发现有效 TLS 证书，将使用无加密 HTTP 订阅（可能被运营商拦截）；后续在菜单 9 申请证书后会自动升级为 HTTPS。"
+        read -r -e -p "是否继续使用 HTTP 订阅[y/n]？" addNginxSubscribeStatus
+        if [[ "${addNginxSubscribeStatus}" != "y" ]]; then
+            echoContent yellow " ---> 已取消"
+            return 1
+        fi
+        _writeSubscribeNginxConf "${subPort}" "" || return 1
+    fi
+
+    bootStartup nginx
+    handleNginx stop
+    handleNginx start
+    readNginxSubscribe
+}
+
 # 卸载订阅
 unInstallSubscribe() {
     rm -rf ${nginxConfigPath}subscribe.conf >/dev/null 2>&1
@@ -8258,7 +8416,7 @@ addSubscribeMenu() {
     echoContent yellow "1.添加"
     echoContent yellow "2.移除"
     echoContent red "=============================================================="
-    read -r -p "请选择:" addSubscribeStatus
+    read -r -e -p "请选择:" addSubscribeStatus
     if [[ "${addSubscribeStatus}" == "1" ]]; then
         addOtherSubscribe
     elif [[ "${addSubscribeStatus}" == "2" ]]; then
@@ -8267,7 +8425,7 @@ addSubscribeMenu() {
             exit 0
         fi
         grep -v '^$' "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" | awk '{print NR""":"$0}'
-        read -r -p "请选择要删除的订阅编号[仅支持单个删除]:" delSubscribeIndex
+        read -r -e -p "请选择要删除的订阅编号[仅支持单个删除]:" delSubscribeIndex
         if [[ -z "${delSubscribeIndex}" ]]; then
             echoContent green " ---> 不可以为空"
             exit 0
@@ -8284,7 +8442,7 @@ addOtherSubscribe() {
     echoContent yellow "#注意事项:"
     echoContent yellow "请仔细阅读以下文章： https://www.v2ray-agent.com/archives/1681804748677"
     echoContent skyBlue "录入示例：www.v2ray-agent.com:443:vps1\n"
-    read -r -p "请输入域名 端口 机器别名:" remoteSubscribeUrl
+    read -r -e -p "请输入域名 端口 机器别名:" remoteSubscribeUrl
     if [[ -z "${remoteSubscribeUrl}" ]]; then
         echoContent red " ---> 不可为空"
         addOtherSubscribe
@@ -8297,7 +8455,7 @@ addOtherSubscribe() {
             exit 0
         fi
         echo
-        read -r -p "是否是HTTP订阅？[y/n]" httpSubscribeStatus
+        read -r -e -p "是否是HTTP订阅？[y/n]" httpSubscribeStatus
         if [[ "${httpSubscribeStatus}" == "y" ]]; then
             remoteSubscribeUrl="${remoteSubscribeUrl}:http"
         fi
@@ -8707,7 +8865,7 @@ initRandomSalt() {
 # 订阅
 subscribe() {
     readInstallProtocolType
-    installSubscribe
+    installSubscribe || return 1
 
     readNginxSubscribe
     local renewSalt=$1
@@ -8721,17 +8879,17 @@ subscribe() {
 
         if [[ -f "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt" && -n $(cat "${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt") ]]; then
             if [[ -z "${renewSalt}" ]]; then
-                read -r -p "读取到上次安装设置的Salt，是否使用上次生成的Salt ？[y/n]:" historySaltStatus
+                read -r -e -p "读取到上次安装设置的Salt，是否使用上次生成的Salt ？[y/n]:" historySaltStatus
                 if [[ "${historySaltStatus}" == "y" ]]; then
                     subscribeSalt=$(cat ${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt)
                 else
-                    read -r -p "请输入salt值, [回车]使用随机:" subscribeSalt
+                    read -r -e -p "请输入salt值, [回车]使用随机:" subscribeSalt
                 fi
             else
                 subscribeSalt=$(cat ${V2RAY_AGENT_BASE}/subscribe_local/subscribeSalt)
             fi
         else
-            read -r -p "请输入salt值, [回车]使用随机:" subscribeSalt
+            read -r -e -p "请输入salt值, [回车]使用随机:" subscribeSalt
             showStatus=
         fi
 
@@ -8751,7 +8909,7 @@ subscribe() {
         if [[ -n $(ls ${V2RAY_AGENT_BASE}/subscribe_local/default/) ]]; then
             if [[ -f "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl" && -n $(cat "${V2RAY_AGENT_BASE}/subscribe_remote/remoteSubscribeUrl") ]]; then
                 if [[ -z "${renewSalt}" ]]; then
-                    read -r -p "读取到其他订阅，是否更新？[y/n]" updateOtherSubscribeStatus
+                    read -r -e -p "读取到其他订阅，是否更新？[y/n]" updateOtherSubscribeStatus
                 else
                     updateOtherSubscribeStatus=y
                 fi
@@ -8780,7 +8938,8 @@ subscribe() {
                     if [[ "${subscribeType}" == "http" ]]; then
                         currentDomain="$(getPublicIP):${subscribePort}"
                     else
-                        currentDomain="${currentHost}:${subscribePort}"
+                        local _subHost="${subscribeDomain:-${currentHost}}"
+                        currentDomain="${_subHost}:${subscribePort}"
                     fi
                 fi
                 if [[ -z "${showStatus}" ]]; then
@@ -8929,7 +9088,7 @@ switchAlpn() {
 
     echoContent red "=============================================================="
 
-    read -r -p "请选择:" selectSwitchAlpnType
+    read -r -e -p "请选择:" selectSwitchAlpnType
     if [[ "${selectSwitchAlpnType}" == "1" && "${currentAlpn}" == "http/1.1" ]]; then
 
         local frontingTypeJSON
@@ -8956,7 +9115,7 @@ initRealityKey() {
     echoContent green "随机short_id: ${realityShortId}"
 
     if [[ -n "${currentRealityPublicKey}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次安装记录，是否使用上次安装时的PublicKey/PrivateKey ？[y/n]:" historyKeyStatus
+        read -r -e -p "读取到上次安装记录，是否使用上次安装时的PublicKey/PrivateKey ？[y/n]:" historyKeyStatus
         if [[ "${historyKeyStatus}" == "y" ]]; then
             realityPrivateKey=${currentRealityPrivateKey}
             realityPublicKey=${currentRealityPublicKey}
@@ -8972,7 +9131,7 @@ initRealityKey() {
             realityPublicKey=$(echo "${realityX25519Key}" | tail -n 1 | awk '{print $2}')
             echo "publicKey:${realityPublicKey}" >${V2RAY_AGENT_BASE}/sing-box/conf/config/reality_key
         else
-            read -r -p "请输入Private Key[回车自动生成]:" historyPrivateKey
+            read -r -e -p "请输入Private Key[回车自动生成]:" historyPrivateKey
             if [[ -n "${historyPrivateKey}" ]]; then
                 realityX25519Key=$(${V2RAY_AGENT_BASE}/xray/xray x25519 -i "${historyPrivateKey}")
             else
@@ -9001,7 +9160,7 @@ initRealityMldsa65() {
 
         if [ "$length" -gt 3500 ]; then
             if [[ -n "${currentRealityMldsa65}" && -z "${lastInstallationConfig}" ]]; then
-                read -r -p "读取到上次安装记录，是否使用上次安装时的Seed/Verify ？[y/n]:" historyMldsa65Status
+                read -r -e -p "读取到上次安装记录，是否使用上次安装时的Seed/Verify ？[y/n]:" historyMldsa65Status
                 if [[ "${historyMldsa65Status}" == "y" ]]; then
                     realityMldsa65Seed=${currentRealityMldsa65Seed}
                     realityMldsa65Verify=${currentRealityMldsa65Verify}
@@ -9042,7 +9201,7 @@ initRealityClientServersName() {
     fi
     if [[ -n "${realityServerName}" && -z "${lastInstallationConfig}" ]]; then
         if echo ${realityDestDomainList} | grep -q "${realityServerName}"; then
-            read -r -p "读取到上次安装设置的Reality域名，是否使用？[y/n]:" realityServerNameStatus
+            read -r -e -p "读取到上次安装设置的Reality域名，是否使用？[y/n]:" realityServerNameStatus
             if [[ "${realityServerNameStatus}" != "y" ]]; then
                 realityServerName=
                 realityDomainPort=
@@ -9059,7 +9218,7 @@ initRealityClientServersName() {
     if [[ -z "${realityServerName}" ]]; then
         if [[ -n "${domain}" ]]; then
             echo
-            read -r -p "是否使用 ${domain} 此域名作为Reality目标域名 ？[y/n]:" realityServerNameCurrentDomainStatus
+            read -r -e -p "是否使用 ${domain} 此域名作为Reality目标域名 ？[y/n]:" realityServerNameCurrentDomainStatus
             if [[ "${realityServerNameCurrentDomainStatus}" == "y" ]]; then
                 realityServerName="${domain}"
                 if [[ "${selectCoreType}" == "1" ]]; then
@@ -9090,7 +9249,7 @@ initRealityClientServersName() {
             echoContent yellow "#注意事项"
             echoContent green "Reality目标可用域名列表：https://www.v2ray-agent.com/archives/1689439383686#heading-3\n"
             echoContent yellow "录入示例:addons.mozilla.org:443\n"
-            read -r -p "请输入目标域名，[回车]随机域名，默认端口443:" realityServerName
+            read -r -e -p "请输入目标域名，[回车]随机域名，默认端口443:" realityServerName
             if [[ -z "${realityServerName}" ]]; then
                 count=$(echo ${realityDestDomainList} | awk -F',' '{print NF}')
                 randomNum=$(randomNum 1 "${count}")
@@ -9109,53 +9268,48 @@ initRealityClientServersName() {
 # 初始化reality端口
 initXrayRealityPort() {
     if [[ -n "${xrayVLESSRealityPort}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次安装记录，是否使用上次安装时的端口 ？[y/n]:" historyRealityPortStatus
+        read -r -e -p "读取到上次安装记录(${xrayVLESSRealityPort})，是否使用？[y/n]:" historyRealityPortStatus
         if [[ "${historyRealityPortStatus}" == "y" ]]; then
-            realityPort=${xrayVLESSRealityPort}
+            realityPort="${xrayVLESSRealityPort}"
+            allowPort "${realityPort}"
+            echoContent yellow "\n ---> 端口: ${realityPort}"
+            return 0
         fi
     elif [[ -n "${xrayVLESSRealityPort}" && -n "${lastInstallationConfig}" ]]; then
-        realityPort=${xrayVLESSRealityPort}
-    fi
-
-    if [[ -z "${realityPort}" ]]; then
-        #        if [[ -n "${port}" ]]; then
-        #            read -r -p "是否使用TLS+Vision端口 ？[y/n]:" realityPortTLSVisionStatus
-        #            if [[ "${realityPortTLSVisionStatus}" == "y" ]]; then
-        #                realityPort=${port}
-        #            fi
-        #        fi
-        #        if [[ -z "${realityPort}" ]]; then
-        echoContent yellow "请输入端口[回车随机10000-30000]"
-
-        read -r -p "端口:" realityPort
-        if [[ -z "${realityPort}" ]]; then
-            realityPort=$((RANDOM % 20001 + 10000))
-        fi
-        # 端口范围验证
-        if ! echo "${realityPort}" | grep -qE '^[0-9]+$' || [[ "${realityPort}" -lt 1 || "${realityPort}" -gt 65535 ]]; then
-            echoContent red " ---> 端口格式错误，请输入1-65535之间的数字"
-            initXrayRealityPort
-            return
-        fi
-        #        fi
-        if [[ -n "${realityPort}" && "${xrayVLESSRealityPort}" == "${realityPort}" ]]; then
-            handleXray stop
-        else
-            checkPort "${realityPort}"
-        fi
-    fi
-    if [[ -z "${realityPort}" ]]; then
-        initXrayRealityPort
-    else
+        realityPort="${xrayVLESSRealityPort}"
         allowPort "${realityPort}"
         echoContent yellow "\n ---> 端口: ${realityPort}"
+        return 0
     fi
 
+    realityPort=
+    while true; do
+        echoContent yellow "请输入Reality端口[回车自动分配空闲端口]"
+        read -r -e -p "端口:" realityPort
+        if [[ -z "${realityPort}" ]]; then
+            realityPort="$(_gen_unique_port)" || return 1
+            break
+        fi
+        if ! [[ "${realityPort}" =~ ^[0-9]+$ ]] || ((realityPort < 1 || realityPort > 65535)); then
+            echoContent red " ---> 端口格式错误，请输入 1-65535 之间的数字"
+            realityPort=
+            continue
+        fi
+        if [[ "${xrayVLESSRealityPort}" != "${realityPort}" ]] && _isPortInUse "${realityPort}"; then
+            echoContent red " ---> 端口 ${realityPort} 已被占用，请更换"
+            realityPort=
+            continue
+        fi
+        break
+    done
+    _allocated_ports+=("${realityPort}")
+    allowPort "${realityPort}"
+    echoContent yellow "\n ---> 端口: ${realityPort}"
 }
 # 初始化XHTTP端口
 initXrayXHTTPort() {
     if [[ -n "${xrayVLESSRealityXHTTPort}" && -z "${lastInstallationConfig}" ]]; then
-        read -r -p "读取到上次安装记录，是否使用上次安装时的端口 ？[y/n]:" historyXHTTPortStatus
+        read -r -e -p "读取到上次安装记录，是否使用上次安装时的端口 ？[y/n]:" historyXHTTPortStatus
         if [[ "${historyXHTTPortStatus}" == "y" ]]; then
             xHTTPort=${xrayVLESSRealityXHTTPort}
         fi
@@ -9166,7 +9320,7 @@ initXrayXHTTPort() {
     if [[ -z "${xHTTPort}" ]]; then
 
         echoContent yellow "请输入端口[回车随机10000-30000]"
-        read -r -p "端口:" xHTTPort
+        read -r -e -p "端口:" xHTTPort
         if [[ -z "${xHTTPort}" ]]; then
             xHTTPort=$((RANDOM % 20001 + 10000))
         fi
@@ -9250,7 +9404,7 @@ realityScanner() {
     echoContent yellow "1.扫描IPv4"
     echoContent yellow "2.扫描IPv6"
     echoContent red "=============================================================="
-    read -r -p "请选择:" realityScannerStatus
+    read -r -e -p "请选择:" realityScannerStatus
     local type=
     if [[ "${realityScannerStatus}" == "1" ]]; then
         type=4
@@ -9258,7 +9412,7 @@ realityScanner() {
         type=6
     fi
 
-    read -r -p "某些IDC不允许扫描操作，比如搬瓦工，其中风险请自行承担，是否继续？[y/n]:" scanStatus
+    read -r -e -p "某些IDC不允许扫描操作，比如搬瓦工，其中风险请自行承担，是否继续？[y/n]:" scanStatus
 
     if [[ "${scanStatus}" != "y" ]]; then
         exit 0
@@ -9271,7 +9425,7 @@ realityScanner() {
         exit 0
     fi
 
-    read -r -p "IP是否正确？[y/n]:" ipStatus
+    read -r -e -p "IP是否正确？[y/n]:" ipStatus
     if [[ "${ipStatus}" == "y" ]]; then
         echoContent yellow "结果存储在 ${V2RAY_AGENT_BASE}/xray/reality_scan/result.log 文件中\n"
         local _scanBin; _scanBin="$(_getRealityScannerBin)"
@@ -9286,6 +9440,9 @@ realityScanner() {
 }
 # hysteria管理
 manageHysteria() {
+    readInstallType
+    readInstallProtocolType
+    readSingBoxConfig
     echoContent skyBlue "\n进度  1/1 : Hysteria2 管理"
     echoContent red "\n=============================================================="
     local hysteria2Status=
@@ -9301,7 +9458,7 @@ manageHysteria() {
     fi
 
     echoContent red "=============================================================="
-    read -r -p "请选择:" installHysteria2Status
+    read -r -e -p "请选择:" installHysteria2Status
     if [[ "${installHysteria2Status}" == "1" ]]; then
         singBoxHysteria2Install
     elif [[ "${installHysteria2Status}" == "2" && "${hysteria2Status}" == "true" ]]; then
@@ -9313,6 +9470,9 @@ manageHysteria() {
 
 # tuic管理
 manageTuic() {
+    readInstallType
+    readInstallProtocolType
+    readSingBoxConfig
     echoContent skyBlue "\n进度  1/1 : Tuic管理"
     echoContent red "\n=============================================================="
     local tuicStatus=
@@ -9328,7 +9488,7 @@ manageTuic() {
     fi
 
     echoContent red "=============================================================="
-    read -r -p "请选择:" installTuicStatus
+    read -r -e -p "请选择:" installTuicStatus
     if [[ "${installTuicStatus}" == "1" ]]; then
         singBoxTuicInstall
     elif [[ "${installTuicStatus}" == "2" && "${tuicStatus}" == "true" ]]; then
@@ -9380,7 +9540,7 @@ singBoxVersionManageMenu() {
     echoContent yellow "6.查看日志"
     echoContent red "=============================================================="
 
-    read -r -p "请选择:" selectSingBoxType
+    read -r -e -p "请选择:" selectSingBoxType
     if [[ ! -f "${singBoxConfigPath}../box.log" ]]; then
         touch "${singBoxConfigPath}../box.log" >/dev/null 2>&1
     fi
@@ -9410,7 +9570,7 @@ menu() {
     cd "$HOME" || exit
     echoContent red "\n=============================================================="
     echoContent green "作者：mack-a"
-    echoContent green "当前版本：v3.6.1-lite"
+    echoContent green "当前版本：v3.6.2-lite"
     echoContent green "Github：https://github.com/kzb12580/v2ray-agent (based on mack-a/v2ray-agent)"
     echoContent green "描述：精简五协议版（VLESS+Reality+Vision / VMess+TLS+WS[CF] / Hysteria2 / TUIC / AnyTLS，无Nginx依赖）\c"
     showInstallStatus
@@ -9447,7 +9607,7 @@ menu() {
     echoContent red "=============================================================="
     mkdirTools
     aliasInstall
-    read -r -p "请选择:" selectInstallType
+    read -r -e -p "请选择:" selectInstallType
     case ${selectInstallType} in
     1)
         selectCoreInstall
@@ -9506,13 +9666,16 @@ menu() {
     20)
         unInstall 1
         ;;
+    *)
+        echoContent red " ---> 无效选项，请输入菜单中的编号"
+        ;;
     esac
 }
 # uninstall别名（兼容上游调用）
 unInstall() {
     echoContent red "\n=============================================================="
     echoContent yellow "确认卸载所有组件？[y/n]"
-    read -r -p "请选择:" confirmUninstall
+    read -r -e -p "请选择:" confirmUninstall
     if [[ "${confirmUninstall}" != "y" ]]; then
         echoContent yellow " ---> 已取消"
         return
